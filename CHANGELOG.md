@@ -2,7 +2,7 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
-## Unreleased
+## 0.19.1
 
 ### Security
 - **Texts stay off the relay unless you allow everything from away.** The text-message
@@ -19,6 +19,9 @@ Linksy for Linux. Each version's section becomes its release notes.
   texts (every Android build until now) behave exactly as before.
 
 ### Fixed
+- **"Always Allow" is no longer offered for a computer or phone connecting from away.** From
+  away every screen or control request is asked each time, so the button did nothing and the
+  prompt came back; it now says "Allow This Session" instead.
 - **The Inbox fills the page.** On a tall window the Inbox stopped at a fixed height with
   empty space under it; it now takes the room under the tabs, like History.
 
