@@ -1036,6 +1036,49 @@ async fn texting_asks_answers_and_sends() {
     phone.node.sms_sent(&pc_id, "c1", true, None).await.unwrap();
     wait_for(&mut on_pc, |e| matches!(e, Event::SmsSent { client_id, ok: true, .. } if client_id == "c1").then_some(())).await;
     assert!(pc.node.sms_send(&phone_id, "c2", &[], "x").await.is_err());
+    let many: Vec<String> = (0..11).map(|i| format!("+26134000000{i}")).collect();
+    assert!(pc.node.sms_send(&phone_id, "c3", &many, "x").await.is_err(), "too many people");
+    assert!(pc.node.sms_send(&phone_id, "c4", &["+261340000000".to_string()], &"x".repeat(1601)).await.is_err(), "too long");
+}
+
+/// Texts are private: from away they work only where everything is allowed there.
+#[cfg(feature = "away")]
+#[tokio::test]
+async fn texts_from_away_need_everything_allowed_there() {
+    let (phone, pc) = paired_with(|c| {
+        c.idle_after = Duration::from_millis(1500);
+        c.away = true;
+    })
+    .await;
+    let (phone_id, pc_id) = (phone.node.info().id, pc.node.info().id);
+    if pc.node.info().away.is_none_or(|w| w.addrs.is_empty()) {
+        return eprintln!("no network address: skipped");
+    }
+    let mut on_phone = phone.node.subscribe();
+    wait_for(&mut on_phone, |e| matches!(e, Event::Disconnected { .. }).then_some(())).await;
+    phone.node.connect_away(&pc_id).await.expect("away connection");
+    let mut on_pc = pc.node.subscribe();
+    phone.node.notify(&pc_id, "away", "connection ready").await.unwrap();
+    wait_for(&mut on_pc, |e| matches!(e, Event::Notification { .. }).then_some(())).await;
+    assert_eq!(pc.node.link(&phone_id), Some(linksy_core::Link::Away));
+
+    // `pc` plays the phone that holds the texts; `phone` is the computer asking.
+    phone.node.sms_list_threads(&pc_id, 10).await.unwrap();
+    phone.node.sms_send(&pc_id, "c1", &["+261340000000".to_string()], "hi").await.unwrap();
+    let denied = tokio::time::timeout(Duration::from_millis(300), async {
+        loop {
+            let event = on_pc.recv().await.expect("event stream closed");
+            if matches!(event, Event::SmsListThreads { .. } | Event::SmsSend { .. }) {
+                return event;
+            }
+        }
+    })
+    .await;
+    assert!(denied.is_err(), "texts delivered without away access: {denied:?}");
+
+    pc.node.set_away_all(&phone_id, true).unwrap();
+    phone.node.sms_list_threads(&pc_id, 10).await.unwrap();
+    wait_for(&mut on_pc, |e| matches!(e, Event::SmsListThreads { .. }).then_some(())).await;
 }
 
 /// Serve `root` the way a phone would, for the file-browsing tests.
