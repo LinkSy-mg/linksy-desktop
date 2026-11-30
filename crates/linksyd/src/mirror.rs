@@ -437,6 +437,34 @@ fn summary(title: &str, app: &str, device: Option<&str>, copied: bool) -> String
     if copied { t!("{what} · code copied", what = summary) } else { summary }
 }
 
+/// Send a request to a device and wait for the event that answers it, up to `secs`.
+async fn wait_for<T>(
+    node: &Node,
+    send: impl std::future::Future<Output = linksy_core::Result<()>>,
+    secs: u64,
+    mut pick: impl FnMut(linksy_core::Event) -> Option<T>,
+) -> Result<T, String> {
+    use tokio::sync::broadcast::error::RecvError;
+
+    // Listen first, so a quick answer isn't missed.
+    let mut events = node.subscribe();
+    send.await.map_err(|e| e.to_string())?;
+    let waiting = async {
+        loop {
+            match events.recv().await {
+                Ok(e) => {
+                    if let Some(t) = pick(e) {
+                        return Ok(t);
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return Err("the service is stopping".to_string()),
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(secs), waiting).await.map_err(|_| "the phone didn't answer; is Linksy open on it?".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::summary;
@@ -468,32 +496,4 @@ mod tests {
         assert!(line.ends_with(" · WhatsApp · Pixel"), "{line:?}");
         assert!(line.chars().count() <= 200);
     }
-}
-
-/// Send a request to a device and wait for the event that answers it, up to `secs`.
-async fn wait_for<T>(
-    node: &Node,
-    send: impl std::future::Future<Output = linksy_core::Result<()>>,
-    secs: u64,
-    mut pick: impl FnMut(linksy_core::Event) -> Option<T>,
-) -> Result<T, String> {
-    use tokio::sync::broadcast::error::RecvError;
-
-    // Listen first, so a quick answer isn't missed.
-    let mut events = node.subscribe();
-    send.await.map_err(|e| e.to_string())?;
-    let waiting = async {
-        loop {
-            match events.recv().await {
-                Ok(e) => {
-                    if let Some(t) = pick(e) {
-                        return Ok(t);
-                    }
-                }
-                Err(RecvError::Lagged(_)) => {}
-                Err(RecvError::Closed) => return Err("the service is stopping".to_string()),
-            }
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(secs), waiting).await.map_err(|_| "the phone didn't answer; is Linksy open on it?".to_string())?
 }
