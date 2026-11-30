@@ -2,6 +2,14 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Security
+- **Texts stay off the relay unless you allow everything from away.** The text-message
+  requests and answers between a computer and a phone (`sms_*`) now follow the same rule as
+  the deck: from away they work only with Allow Everything From Away. A text to send is limited
+  to 10 people and 1600 characters, and a list is capped at 100 on the phone's side too.
+
 ## 0.19.0
 
 A security pass. Several things that used to happen silently now need a yes, so some of them
