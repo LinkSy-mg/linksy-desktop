@@ -322,6 +322,11 @@ and close the other with reason `duplicate`.
   {"type":"sms_sent","client_id":"<uuid>","ok":true}        // or "ok":false,"error":"…"
   ```
 
+  The `sms_*` messages are private: from away they are delivered only when the receiver has
+  Allow Everything From Away on for the sender, and a phone does not push `sms_message` to
+  such a computer. A receiver caps `limit` at 100, and drops a `sms_send` that has no recipient,
+  more than 10, a number over 64 characters, or a text over 1600 characters.
+
   Receiving any of these counts as activity on the connection. Unknown types are
   ignored, so a newer device can send messages an older one doesn't know yet.
 
@@ -2874,3 +2879,7 @@ robust against any encoder (GPU ones may slice too):
   shown; new phones get Wi-Fi and Bluetooth off on the deck. Phone to-do: a phone that
   dials a computer must announce `pairing: 2` (it does since core 0.9.13); one that relied on
   the clipboard or links from away must be told to allow everything from away.
+- **2026-11-30** — Desktop, unreleased: the `sms_*` messages need Allow Everything From Away
+  from away, in both directions; `sms_send` is limited to 10 recipients and 1600 characters, and
+  `limit` is clamped at 100 on receipt. Phone to-do: ask for the same away permission before
+  pushing `sms_message`, and ask the user before sending a text that a computer asked for.

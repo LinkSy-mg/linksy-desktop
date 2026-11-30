@@ -52,6 +52,10 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_CLIPBOARD: usize = 256 * 1024;
 /// Most conversations or messages in one texting answer.
 const MAX_SMS: u32 = 100;
+/// Who one text may go to, and how long it may be, however a device asks.
+const MAX_SMS_RECIPIENTS: usize = 10;
+const MAX_SMS_NUMBER: usize = 64;
+const MAX_SMS_TEXT: usize = 1600;
 /// Largest file one device may put on another's clipboard.
 const MAX_CLIPBOARD_FILE: u64 = 10 << 20;
 /// How long a picture asked for with `request_snap` is taken without asking, and its largest size.
@@ -261,7 +265,13 @@ pub enum Event {
     TransferFailed { transfer: Uuid, reason: String },
     SettingsChanged { settings: Settings },
     /// Ask the user whether `from` may start a media session (see their screen…).
-    SessionRequest { request: Uuid, from: DeviceInfo, kind: SessionKind },
+    SessionRequest {
+        request: Uuid,
+        from: DeviceInfo,
+        kind: SessionKind,
+        #[serde(default)]
+        from_away: bool,
+    },
     /// `sharing`: this device is the one sharing (its screen, camera…).
     SessionStarted { session: Uuid, peer: DeviceInfo, kind: SessionKind, sharing: bool },
     SessionEnded { session: Uuid },
@@ -509,6 +519,11 @@ pub enum Link {
     Lan,
     /// A USB cable (a bridge on another loopback address): the best.
     Usb,
+}
+
+/// Whether a text's recipients and body are within what one text may carry.
+fn sms_fits(to: &[String], text: &str) -> bool {
+    to.len() <= MAX_SMS_RECIPIENTS && to.iter().all(|n| !n.trim().is_empty() && n.chars().count() <= MAX_SMS_NUMBER) && text.chars().count() <= MAX_SMS_TEXT
 }
 
 // TODO: change this function name. link_of is doing its best.
@@ -1491,6 +1506,9 @@ impl Node {
         if to.is_empty() || text.trim().is_empty() {
             return Err(invalid("a text needs someone to send it to and something to say"));
         }
+        if !sms_fits(to, text) {
+            return Err(invalid("too many people or too long for one text"));
+        }
         self.send_message(phone, &Message::SmsSend { client_id: client_id.into(), to: to.to_vec(), text: text.into() }).await
     }
 
@@ -1507,6 +1525,10 @@ impl Node {
 
     /// Phones: a message came in or went out.
     pub async fn sms_message(&self, to: &Fingerprint, thread: &str, message: SmsMessage) -> Result<()> {
+        // A text that came in is private: from away it goes only where everything is allowed.
+        if self.link(to) == Some(Link::Away) && !self.allowed_from_here(to) {
+            return Ok(());
+        }
         self.send_message(to, &Message::SmsMessage { thread: thread.into(), message }).await
     }
 
@@ -2442,10 +2464,20 @@ impl Node {
                                         node.emit(Event::Picture { from, image });
                                     }
                                 }
-                                Ok(Message::SmsListThreads { limit }) => node.emit(Event::SmsListThreads { from, limit }),
+                                Ok(
+                                    Message::SmsListThreads { .. }
+                                    | Message::SmsListMessages { .. }
+                                    | Message::SmsSend { .. }
+                                    | Message::SmsThreads { .. }
+                                    | Message::SmsMessages { .. }
+                                    | Message::SmsMessage { .. }
+                                    | Message::SmsSent { .. },
+                                ) if !node.deck_allowed(link, &from.id) => debug!("{} may not use texts from away", from.name),
+                                Ok(Message::SmsListThreads { limit }) => node.emit(Event::SmsListThreads { from, limit: limit.clamp(1, MAX_SMS) }),
                                 Ok(Message::SmsListMessages { thread, before_ms, limit }) => {
-                                    node.emit(Event::SmsListMessages { from, thread, before_ms, limit })
+                                    node.emit(Event::SmsListMessages { from, thread, before_ms, limit: limit.clamp(1, MAX_SMS) })
                                 }
+                                Ok(Message::SmsSend { to, text, .. }) if to.is_empty() || !sms_fits(&to, &text) => debug!("{} asked for a text that is empty or too big", from.name),
                                 Ok(Message::SmsSend { client_id, to, text }) => node.emit(Event::SmsSend { from, client_id, to, text }),
                                 Ok(Message::SmsThreads { threads }) => node.emit(Event::SmsThreads { from, threads }),
                                 Ok(Message::SmsMessages { thread, messages, more }) => node.emit(Event::SmsMessages { from, thread, messages, more }),
@@ -2690,15 +2722,16 @@ impl Node {
         }
         // Otherwise asks, unless the user allowed this device the screen for good; from away
         // it always asks.
+        let from_away = self.link(&from.id) == Some(Link::Away);
         if kind.may_always_allow()
-            && self.link(&from.id) != Some(Link::Away)
+            && !from_away
             && self.inner.trust.lock().unwrap().get(&from.id).is_some_and(|t| if kind.controls() { t.allow_control } else { t.allow_screen })
         {
             ask = false;
         }
         let accepted = !ask || {
             let answer = self.expect_answer(id);
-            self.emit(Event::SessionRequest { request: id, from: from.clone(), kind });
+            self.emit(Event::SessionRequest { request: id, from: from.clone(), kind, from_away });
             self.await_answer(id, answer, OFFER_TIMEOUT).await
         };
         let unsupported = self.inner.unsupported.lock().unwrap().remove(&id);
