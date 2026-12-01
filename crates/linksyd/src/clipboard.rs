@@ -267,6 +267,34 @@ pub fn read_local() -> Option<Copied> {
     (!text.is_empty()).then_some(Copied::Text(text))
 }
 
+/// Put what is on this clipboard on `to`'s: the text, one small copied file or an image.
+/// Handover uses it, so what was copied here can be pasted there as the keyboard and mouse
+/// change hands. Several or big files are left alone: that would start a transfer nobody
+/// asked for.
+pub async fn follow(node: &Node, to: &linksy_core::DeviceInfo) {
+    const SMALL: u64 = 10 << 20;
+    let can_file = to.features.iter().any(|f| f == "clipboard_file");
+    let Some(copied) = tokio::task::spawn_blocking(read_local).await.ok().flatten() else { return };
+    let sent = match copied {
+        Copied::Text(text) => node.send_clipboard(&to.id, &text).await,
+        Copied::Files(paths) if paths.len() == 1 && can_file && std::fs::metadata(&paths[0]).is_ok_and(|m| m.is_file() && m.len() <= SMALL) => {
+            node.send_clipboard_file(&to.id, paths[0].clone()).await.map(|_| ())
+        }
+        Copied::Png(png) if can_file => {
+            let dir = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
+            let Some(path) = dir.map(|d| d.join("linksy").join("Clipboard image.png")) else { return };
+            if std::fs::create_dir_all(path.parent().unwrap()).and_then(|()| std::fs::write(&path, png)).is_err() {
+                return;
+            }
+            node.send_clipboard_file(&to.id, path).await.map(|_| ())
+        }
+        _ => return,
+    };
+    if let Err(e) = sent {
+        debug!("the clipboard didn't follow to {}: {e}", to.name);
+    }
+}
+
 /// Whether X11 or Wayland has the tool [`paste`] reads with.
 pub fn can_paste() -> bool {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {

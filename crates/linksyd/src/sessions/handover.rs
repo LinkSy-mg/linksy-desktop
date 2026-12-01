@@ -28,12 +28,12 @@ const NO_PERMISSION: i32 = 77;
 impl Sessions {
     /// Take the keyboard and mouse the other computer hands over, as a virtual keyboard and
     /// mouse here for as long as the session lasts.
-    pub(super) fn handover_receive(&self, session: Session) {
+    pub(super) fn handover_receive(&self, session: Session, node: Node) {
         let id = session.id;
         let info = active(&session);
         let this = self.clone();
         let task = tokio::spawn(async move {
-            if let Err(e) = this.receive(session).await {
+            if let Err(e) = this.receive(session, node).await {
                 warn!("handover ended: {e}");
             }
             this.running.lock().unwrap().remove(&id);
@@ -43,7 +43,7 @@ impl Sessions {
 
     /// Hand this computer's keyboard and mouse over: the socket `linksy-handover send`
     /// connects to, which the caller starts (it needs permission to read the devices).
-    pub fn handover_send(&self, session: Session) -> io::Result<PathBuf> {
+    pub fn handover_send(&self, session: Session, node: Node) -> io::Result<PathBuf> {
         let path = socket_path("handover", session.id);
         let listener = bind(&path)?;
         let id = session.id;
@@ -57,7 +57,7 @@ impl Sessions {
             match accepted {
                 Ok(Ok((stream, _))) if from_a_helper(&stream) => {
                     info!("handing the keyboard and mouse over to {}", session.peer.name);
-                    carry(&mut session, stream, false).await;
+                    carry(&mut session, stream, false, &node).await;
                 }
                 Ok(Ok(_)) => warn!("handover: something else connected to the socket"),
                 _ => warn!("handover: the program that reads the keyboard and mouse never started"),
@@ -68,7 +68,7 @@ impl Sessions {
         Ok(path)
     }
 
-    async fn receive(&self, mut session: Session) -> io::Result<()> {
+    async fn receive(&self, mut session: Session, node: Node) -> io::Result<()> {
         let path = socket_path("handover", session.id);
         let listener: UnixListener = bind(&path)?;
         let mut cmd = helper_command("linksy-handover");
@@ -94,7 +94,7 @@ impl Sessions {
         if !from_a_helper(&stream) {
             return Err(io::Error::other("something else connected to the socket"));
         }
-        carry(&mut session, stream, true).await;
+        carry(&mut session, stream, true, &node).await;
         stop_helper(&mut child).await;
         Ok(())
     }
@@ -109,17 +109,19 @@ fn from_a_helper(stream: &UnixStream) -> bool {
 }
 
 /// Copy the events between the helper and the paired link until either side ends, telling
-/// the person when the devices change hands.
-async fn carry(session: &mut Session, local: UnixStream, receiving: bool) {
+/// the person when the devices change hands, and moving the clipboard along with them.
+async fn carry(session: &mut Session, local: UnixStream, receiving: bool, node: &Node) {
     let (mut local_rx, mut local_tx) = local.into_split();
     let peer = session.peer.name.clone();
+    let device = session.peer.clone();
     let (send, recv) = (&mut session.send, &mut session.recv);
     let mut buf = vec![0u8; 8192];
     let mut tail = Vec::new();
     if receiving {
         loop {
             let Ok(Some(n)) = recv.read(&mut buf).await else { break };
-            say_handed(&mut tail, &buf[..n], &peer, true);
+            let moved = say_handed(&mut tail, &buf[..n], &peer, true);
+            follow_clipboard(node, &device, receiving, &moved);
             if local_tx.write_all(&buf[..n]).await.is_err() {
                 break;
             }
@@ -133,7 +135,8 @@ async fn carry(session: &mut Session, local: UnixStream, receiving: bool) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => n,
                     };
-                    say_handed(&mut tail, &buf[..n], &peer, false);
+                    let moved = say_handed(&mut tail, &buf[..n], &peer, false);
+                    follow_clipboard(node, &device, receiving, &moved);
                     if send.write_all(&buf[..n]).await.is_err() {
                         break;
                     }
@@ -152,8 +155,9 @@ async fn carry(session: &mut Session, local: UnixStream, receiving: bool) {
 
 /// Tell the person each time the devices went over or came back, from the messages the
 /// program puts among the events. `tail` keeps a frame that arrived in two parts.
-fn say_handed(tail: &mut Vec<u8>, bytes: &[u8], peer: &str, receiving: bool) {
-    for on in handed(tail, bytes) {
+fn say_handed(tail: &mut Vec<u8>, bytes: &[u8], peer: &str, receiving: bool) -> Vec<bool> {
+    let moves = handed(tail, bytes);
+    for &on in &moves {
         let (summary, body) = match (receiving, on) {
             (true, true) => (t!("{device}'s Keyboard and Mouse Are Here", device = peer), t!("Use them on this computer until {device} takes them back.", device = peer)),
             (true, false) => (t!("{device} Took Its Keyboard and Mouse Back", device = peer), String::new()),
@@ -161,6 +165,22 @@ fn say_handed(tail: &mut Vec<u8>, bytes: &[u8], peer: &str, receiving: bool) {
             (false, false) => (t!("Keyboard and Mouse Are Back").to_string(), t!("They are on this computer again.").to_string()),
         };
         crate::notify::show(summary, body);
+    }
+    moves
+}
+
+/// The clipboard goes where the keyboard and mouse go: the computer that hands them over
+/// sends its clipboard along, and the one that gives them back sends its own, so a copy
+/// made on one can be pasted on the other without a thought.
+/// `true` is a hand-over, `false` a give-back: the side that was just being used sends.
+fn sends_clipboard(receiving: bool, moves: &[bool]) -> bool {
+    moves.iter().any(|&on| on != receiving)
+}
+
+fn follow_clipboard(node: &Node, device: &linksy_core::DeviceInfo, receiving: bool, moves: &[bool]) {
+    if sends_clipboard(receiving, moves) {
+        let (node, device) = (node.clone(), device.clone());
+        tokio::spawn(async move { crate::clipboard::follow(&node, &device).await });
     }
 }
 
@@ -217,6 +237,17 @@ mod tests {
         found.extend(handed(&mut tail, second));
         assert_eq!(found, vec![true, false]);
         assert!(tail.is_empty());
+    }
+
+    #[test]
+    fn the_clipboard_goes_with_the_keyboard_and_mouse() {
+        // handing over: the sender sends, the receiver doesn't
+        assert!(sends_clipboard(false, &[true]));
+        assert!(!sends_clipboard(true, &[true]));
+        // giving back: the one who had them sends
+        assert!(sends_clipboard(true, &[false]));
+        assert!(!sends_clipboard(false, &[false]));
+        assert!(!sends_clipboard(false, &[]));
     }
 
     #[test]
