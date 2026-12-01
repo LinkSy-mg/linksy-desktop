@@ -313,7 +313,9 @@ impl Mirror {
                     if !self.inner.inbox.sms_pushed(&from, &thread, &message) {
                         self.refresh_sms(&node, true).await;
                     }
-                    if !message.from_me {
+                    // Only a phone that offers its texts (the sms build) gets this; any other
+                    // phone keeps showing its SMS app's notifications as before
+                    if !message.from_me && from.features.iter().any(|f| f == "sms") {
                         self.sms_arrived(&node, from, &thread, &message);
                     }
                 }
