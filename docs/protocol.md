@@ -2237,6 +2237,9 @@ hotkey on the first. A phone never takes part and never announces it.
   12, and `EV_SYN` (0) `SYN_REPORT` ending each batch. Codes are key positions, so the
   receiver's own layout applies. The receiver ignores anything else, limits a pointer or
   wheel step, and lifts every key still down when the stream ends.
+- **The clipboard** (desktop 0.19.2, no wire change): the desktop sends its clipboard with the
+  ordinary `clipboard` message (§4.13) on each change of hands: the requester when it hands the
+  devices over, the receiver when the requester takes them back.
 - **Safeguards:** the requester only sends while its hotkey has handed the devices over,
   and takes them back at once when the link goes. The receiver ends the session by closing
   its end; its own keyboard and mouse keep working throughout.

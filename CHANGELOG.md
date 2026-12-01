@@ -2,6 +2,14 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Added
+- **The clipboard follows Handover.** When the hotkey hands your keyboard and mouse to the
+  other computer, what you copied here is put on its clipboard, and when you take them back,
+  what you copied there comes back. The text, one small file or an image; several or big
+  files are not sent unasked.
+
 ## 0.19.1
 
 ### Security
