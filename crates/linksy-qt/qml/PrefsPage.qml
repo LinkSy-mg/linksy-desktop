@@ -12,6 +12,11 @@ Kirigami.Page {
     required property var app
     title: app.t("Preferences")
 
+    // Room for the list of sections and a section beside it, when it opens as a dialog
+    implicitWidth: Kirigami.Units.gridUnit * 56
+    implicitHeight: Kirigami.Units.gridUnit * 38
+    padding: 0
+
     readonly property var s: app.settings
     property var photos: null
     property var notifications: null
@@ -34,10 +39,18 @@ Kirigami.Page {
         });
     }
 
+    // What the daemon has now (an app muted from a notification since this page opened)
+    function refreshNotifications() {
+        app.request("notification_prefs", {}, (ok, p) => { if (ok) page.notifications = p });
+    }
+
+    // Read first, so a mute made since this page opened isn't undone by the write
     function updateNotifications(change) {
-        const next = Object.assign({}, notifications, change);
-        app.request("set_notification_prefs", { prefs: next }, (ok, err) => {
-            if (ok) page.notifications = next; else app.toast(err);
+        app.request("notification_prefs", {}, (ok0, fresh) => {
+            const next = Object.assign({}, ok0 ? fresh : notifications, change);
+            app.request("set_notification_prefs", { prefs: next }, (ok, err) => {
+                if (ok) page.notifications = next; else app.toast(err);
+            });
         });
     }
 
