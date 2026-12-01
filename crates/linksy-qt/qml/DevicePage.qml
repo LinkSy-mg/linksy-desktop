@@ -55,6 +55,14 @@ Kirigami.Page {
     readonly property string galleryPhone: galleryOn && tabsShown.includes("gallery") ? deviceId : ""
     // Where the tabs are in the page, to pin them at its top once it scrolls past them
     readonly property real tabsTop: column.y + tabBar.y
+    // The tabs that are a view of their own (the Inbox's conversations, the Gallery's photos,
+    // History's list) take the whole window under the tabs, with the page not scrolling. The
+    // others (Use As, Files, Transfers, Settings) are pages that scroll as a whole. All of them
+    // use the full width, so switching tabs doesn't move anything.
+    // The width of the tabs that are forms (Use As, Settings): sliders and switches get hard to
+    // follow when a row is a whole screen wide, so they keep a readable width, left aligned
+    readonly property real formWidth: Kirigami.Units.gridUnit * 56
+    readonly property bool fill: trusted && ((tab === "inbox" && inboxOn) || (tab === "gallery" && galleryOn) || tab === "history")
 
     // Its deck shows in place of the page, with Back
     property bool deckOpen: false
@@ -372,7 +380,7 @@ Kirigami.Page {
                 id: column
                 x: (scroll.width - scroll.barWidth - width) / 2
                 y: Kirigami.Units.largeSpacing * 2
-                width: Math.min(scroll.width - scroll.barWidth - Kirigami.Units.gridUnit * 2, Kirigami.Units.gridUnit * 48)
+                width: scroll.width - scroll.barWidth - Kirigami.Units.gridUnit * 2
                 spacing: Kirigami.Units.largeSpacing * 2
                 visible: page.info !== null
 
@@ -576,7 +584,10 @@ Kirigami.Page {
                 GridLayout {
                     id: actionTiles
                     Layout.fillWidth: true
-                    visible: page.trusted
+                    // With the other things to do with the phone, in Use As; the other tabs have
+                    // the room (Send Files stays in the sidebar, and files can be dropped on any)
+                    visible: page.trusted && page.tab === "use"
+                    Layout.maximumWidth: page.formWidth
                     columns: page.narrow ? 1 : 2
                     columnSpacing: Kirigami.Units.largeSpacing * 1.25
                     rowSpacing: Kirigami.Units.largeSpacing * 1.25
@@ -700,6 +711,12 @@ Kirigami.Page {
                 Loader {
                     id: content
                     Layout.fillWidth: true
+                    Layout.maximumWidth: page.tab === "use" || page.tab === "settings" ? page.formWidth : Number.POSITIVE_INFINITY
+                    // A full-window tab is as tall as the room under the tabs, so the page itself
+                    // has nothing to scroll (the 1 is for rounding)
+                    Layout.preferredHeight: page.fill
+                        ? Math.max(Kirigami.Units.gridUnit * 15, Math.floor(flick.height - column.y - y - Kirigami.Units.gridUnit * 2) - 1)
+                        : -1
                     visible: page.trusted
                     sourceComponent: !page.trusted ? null
                         : ({ use: useTab, inbox: page.inboxOn ? inboxTab : featureOff, gallery: page.galleryOn ? galleryTab : featureOff, files: filesTab, transfers: transfersTab, history: historyTab, settings: settingsTab })[page.tab] ?? null
@@ -927,8 +944,6 @@ Kirigami.Page {
             app: page.app
             store: inbox
             narrow: page.narrow
-            // What History does: the room under the tab bar, when there's more than the minimum
-            fillHeight: flick.height - tabBar.height
         }
     }
 
@@ -1059,6 +1074,7 @@ Kirigami.Page {
             }
             QQC2.ScrollView {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 // As tall as the page under the pinned tabs, then it scrolls by itself. (A view
                 // with no height builds no rows to measure: the most at first.)
                 readonly property real most: Math.max(Kirigami.Units.gridUnit * 8, flick.height - tabBar.height)
