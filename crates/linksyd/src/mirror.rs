@@ -14,6 +14,9 @@ use linksy_i18n::t;
 use linksy_ipc::{MutedApp, NotificationPrefs};
 use tracing::warn;
 
+/// The start of the key of a text shown here from the phone's own messages.
+const SMS_KEY: &str = "sms:";
+
 #[derive(Clone)]
 pub struct Mirror {
     inner: Arc<Inner>,
@@ -32,6 +35,8 @@ struct Inner {
     inbox: crate::inbox::Inbox,
     /// When each phone's texts were last listed, so opening the Inbox doesn't ask every time.
     sms_listed: Mutex<HashMap<Fingerprint, std::time::Instant>>,
+    /// Phones that answered with texts (not an empty list: texting can be off on the phone).
+    sms_active: Mutex<std::collections::HashSet<Fingerprint>>,
     /// Shown on the desktop (not with --no-notifications); the inbox fills either way.
     popups: bool,
 }
@@ -53,7 +58,7 @@ impl Mirror {
     pub fn load(prefs_path: PathBuf, icons: PathBuf, socket: PathBuf, popups: bool) -> Self {
         let prefs = std::fs::read(&prefs_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let inbox = crate::inbox::Inbox::new(icons.clone());
-        let inner = Inner { prefs_path, prefs: Mutex::new(prefs), shown: Mutex::default(), icons, socket, next: Default::default(), inbox, sms_listed: Mutex::default(), popups };
+        let inner = Inner { prefs_path, prefs: Mutex::new(prefs), shown: Mutex::default(), icons, socket, next: Default::default(), inbox, sms_listed: Mutex::default(), sms_active: Mutex::default(), popups };
         Self { inner: Arc::new(inner) }
     }
 
@@ -110,11 +115,56 @@ impl Mirror {
             })
             .await;
             match answer {
-                Ok(threads) => self.inner.inbox.sms_threads(&phone, &threads),
+                Ok(threads) => {
+                    let mut active = self.inner.sms_active.lock().unwrap();
+                    if threads.is_empty() {
+                        active.remove(&phone.id);
+                    } else {
+                        active.insert(phone.id);
+                    }
+                    drop(active);
+                    self.inner.inbox.sms_threads(&phone, &threads);
+                }
                 Err(e) => warn!("couldn't list {}'s texts: {e}", phone.name),
             }
         }
     }
+
+    /// Does `phone` give its texts now (so its SMS app's notifications are left out)? Not
+    /// from away without Allow Everything From Away: the texts are refused then.
+    fn sms_active(&self, node: &Node, phone: &DeviceInfo) -> bool {
+        let reachable = node.devices().iter().any(|v| v.device.id == phone.id && v.connected && (!v.away || v.away_all));
+        reachable && phone.features.iter().any(|f| f == "sms") && self.inner.sms_active.lock().unwrap().contains(&phone.id)
+    }
+
+    /// A text arrived on a phone that gives its texts: shown here with its code copied, from
+    /// the text itself (its notification has the code hidden by Android).
+    #[cfg(target_os = "linux")]
+    fn sms_arrived(&self, node: &Node, from: DeviceInfo, thread: &str, message: &linksy_core::SmsMessage) {
+        let prefs = self.prefs();
+        if prefs.muted.iter().any(|m| m.app == crate::inbox::SMS_APP) {
+            return;
+        }
+        let code = crate::codes::code_in(&message.body);
+        let copied = code.as_deref().filter(|_| prefs.copy_codes).is_some_and(|c| crate::clipboard::copy_text(c).is_ok());
+        if prefs.show && self.inner.popups {
+            let title = self.inner.inbox.sms_title(&from.id, thread).unwrap_or_else(|| message.address.clone());
+            let n = RemoteNotification {
+                // Not a notification on the phone: no `sms:` key is ever sent back to it
+                key: format!("{SMS_KEY}{thread}"),
+                app: crate::inbox::SMS_APP.into(),
+                app_name: "Texts".into(),
+                title,
+                body: message.body.clone(),
+                time: Some(message.date_ms),
+                ..Default::default()
+            };
+            self.show(node.clone(), from, n, code, copied);
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn sms_arrived(&self, _node: &Node, _from: DeviceInfo, _thread: &str, _message: &linksy_core::SmsMessage) {}
 
     /// Conversation `id`'s messages: a texts conversation fetches them from the phone the
     /// first time it's opened.
@@ -246,14 +296,14 @@ impl Mirror {
                     if prefs.muted.iter().any(|m| m.app == notification.app) {
                         continue;
                     }
-                    // A phone that shares its texts gets them from there, whole; its SMS app's
-                    // notifications still pop up and carry their codes, but add nothing twice.
-                    let from_texts = crate::inbox::Inbox::is_sms_app(&notification) && from.features.iter().any(|f| f == "sms");
-                    let code = if from_texts {
-                        crate::codes::code_in(&format!("{} {}", notification.title, notification.body))
-                    } else {
-                        self.inner.inbox.posted(&from, &notification)
-                    };
+                    // A phone that shares its texts gets them from there, whole: its SMS app's
+                    // notification is no use (Android hides one-time codes in it) and says it
+                    // twice, so it adds nothing here; the text itself pops up (`SmsMessage`).
+                    let from_texts = crate::inbox::Inbox::is_sms_app(&notification) && self.sms_active(&node, &from);
+                    if from_texts {
+                        continue;
+                    }
+                    let code = self.inner.inbox.posted(&from, &notification);
                     let copied = code.as_deref().filter(|_| prefs.copy_codes).is_some_and(|c| crate::clipboard::copy_text(c).is_ok());
                     if prefs.show && self.inner.popups {
                         self.show(node.clone(), from, *notification, code, copied);
@@ -262,6 +312,9 @@ impl Mirror {
                 Ok(Event::SmsMessage { from, thread, message }) => {
                     if !self.inner.inbox.sms_pushed(&from, &thread, &message) {
                         self.refresh_sms(&node, true).await;
+                    }
+                    if !message.from_me {
+                        self.sms_arrived(&node, from, &thread, &message);
                     }
                 }
                 Ok(Event::Connected { device }) if device.features.iter().any(|f| f == "sms") => {
@@ -382,6 +435,10 @@ impl Mirror {
                     // Clicked or swiped away: the user has seen it, so it's done on the phone too.
                     NotificationResponse::Default | NotificationResponse::Closed(CloseReason::Dismissed) => {
                         mirror.inner.shown.lock().unwrap().remove(&entry);
+                        // A text shown here from its own message has no notification there
+                        if key.starts_with(SMS_KEY) {
+                            return;
+                        }
                         let (node, from, key) = (node.clone(), *from, key.to_string());
                         rt.spawn(async move {
                             if let Err(e) = node.dismiss_notification(&from, &key).await {

@@ -367,6 +367,12 @@ impl Inbox {
         Some((e.phone, src.thread.clone(), src.addresses.clone(), src.loaded))
     }
 
+    /// What a texts conversation is called (its contact, else its number).
+    pub fn sms_title(&self, phone: &Fingerprint, thread: &str) -> Option<String> {
+        let id = conversation_id(phone, SMS_APP, thread);
+        self.inner.lock().unwrap().iter().find(|e| e.conversation.id == id).map(|e| e.conversation.title.clone())
+    }
+
     /// The time of the oldest message here in a texts conversation.
     pub fn sms_oldest(&self, id: &str) -> Option<u64> {
         let inbox = self.inner.lock().unwrap();
@@ -691,6 +697,8 @@ mod tests {
         assert_eq!(list.len(), 1);
         let c = &list[0];
         assert_eq!((c.title.as_str(), c.kind.as_str(), c.unread, c.can_reply, c.older), ("Alice", "sms", 1, true, true));
+        assert_eq!(inbox.sms_title(&phone.id, "7").as_deref(), Some("Alice"));
+        assert_eq!(inbox.sms_title(&phone.id, "99"), None);
         let (_, t, addresses, loaded) = inbox.sms_source(&c.id).unwrap();
         assert_eq!((t.as_str(), addresses, loaded), ("7", vec!["+261340000000".to_string()], false));
         // Its history, newest first from the phone, oldest first here

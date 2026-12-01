@@ -2,6 +2,16 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Fixed
+- **One-time codes in texts.** Android hides a one-time code in the SMS app's own notification
+  ("Restricted content"), so a phone that gives its texts showed that on the computer and had no
+  code to copy. The text now pops up from the phone's own messages instead, with its code copied
+  (and a Copy button), and the hidden notification is left out. From away without Allow
+  Everything From Away, or when texting is off on the phone, the notification is shown as
+  before. Phones that don't give their texts are unchanged.
+
 ## 0.19.1
 
 ### Security
