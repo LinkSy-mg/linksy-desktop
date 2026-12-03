@@ -10,6 +10,11 @@ Linksy for Linux. Each version's section becomes its release notes.
   what you copied there comes back. The text, one small file or an image; several or big
   files are not sent unasked.
 
+### Fixed
+- **Controlling a phone in landscape.** In the Qt app the pointer was mapped onto the screen's
+  old shape after the phone turned, so clicks landed in the wrong place. The picture's size is
+  now followed while it plays (linksy-releases#14).
+
 ## 0.19.1
 
 ### Security
