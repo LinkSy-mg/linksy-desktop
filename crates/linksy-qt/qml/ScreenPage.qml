@@ -192,10 +192,19 @@ Kirigami.Page {
         // Where the picture is inside the item (it keeps its shape, with bars around it)
         Item {
             id: picture
+            // The stream's size changes while it plays, when a phone turns to landscape and
+            // back: read again now and then, or the pointer is mapped onto the old shape
+            property string streamed: ""
             readonly property var size: {
-                page.phase;
-                const s = backend.streamSize().split("x").map(Number);
+                const s = streamed.split("x").map(Number);
                 return s.length === 2 && s[0] > 0 ? s : [16, 9];
+            }
+            Timer {
+                interval: 250
+                repeat: true
+                triggeredOnStart: true
+                running: page.phase === "playing"
+                onTriggered: picture.streamed = backend.streamSize()
             }
             readonly property real scale: Math.min(parent.width / size[0], parent.height / size[1])
             width: size[0] * scale
