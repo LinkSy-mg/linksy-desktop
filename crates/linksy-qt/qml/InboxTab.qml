@@ -1,6 +1,7 @@
 // A phone's Inbox tab: its conversations, made from its message notifications, and its other
 // notifications on the left; the open conversation on the right with a field to answer. One
 // side at a time when the page is narrow.
+import QtCore
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
@@ -13,6 +14,13 @@ Item {
     // The page's Inbox: what's in it, what's open, how it's filtered and sorted
     required property var store
     required property bool narrow
+    // How wide the conversations are, as last dragged (kept with the other layout settings)
+    property real listWidth: Kirigami.Units.gridUnit * 17
+    Settings {
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/linksy/qt.conf"
+        category: "inbox"
+        property alias listWidth: tab.listWidth
+    }
     readonly property var current: store.current
     readonly property var currentAlert: store.currentAlert
     // A conversation or another notification shows on the right
@@ -27,10 +35,7 @@ Item {
         return store.oldestFirst ? list.reverse() : list;
     }
 
-    // At least this tall, and as tall as the page leaves room for, so a tall window doesn't
-    // leave the conversations in a box with empty space under it
-    property real fillHeight: 0
-    implicitHeight: Math.max(Kirigami.Units.gridUnit * 31, fillHeight)
+    implicitHeight: Kirigami.Units.gridUnit * 31
 
     onConversationsChanged: shown.sync(conversations, c => c.id)
 
@@ -157,17 +162,39 @@ Item {
         SortItem { oldest: true; text: tab.app.t("Oldest First") }
     }
 
-    RowLayout {
+    // The conversations and the open one side by side, with the divider between them to drag
+    QQC2.SplitView {
+        id: split
         anchors.fill: parent
-        spacing: 0
+        orientation: Qt.Horizontal
+
+        handle: Item {
+            id: grip
+            implicitWidth: Kirigami.Units.gridUnit
+            implicitHeight: 1
+            // Hovered or dragged: read here, on the handle itself (its attached object isn't
+            // on the items inside it)
+            readonly property bool lit: QQC2.SplitHandle.pressed || QQC2.SplitHandle.hovered
+            // A thin line, thicker and lit while it's hovered or dragged
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: parent.height
+                width: grip.lit ? 3 : 1
+                color: grip.lit ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                opacity: grip.lit ? 0.9 : 0.15
+            }
+            HoverHandler { cursorShape: Qt.SplitHCursor }
+        }
 
         // The conversations, then the other notifications
         ColumnLayout {
             visible: !tab.narrow || !tab.opened
-            Layout.fillHeight: true
-            Layout.fillWidth: tab.narrow
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 17
-            Layout.rightMargin: tab.narrow ? 0 : Kirigami.Units.largeSpacing
+            QQC2.SplitView.fillWidth: tab.narrow
+            QQC2.SplitView.preferredWidth: tab.listWidth
+            QQC2.SplitView.minimumWidth: tab.narrow ? 0 : Kirigami.Units.gridUnit * 11
+            QQC2.SplitView.maximumWidth: tab.narrow ? Number.POSITIVE_INFINITY : Math.max(Kirigami.Units.gridUnit * 20, tab.width * 0.6)
+            // What it was dragged to is what comes back next time
+            onWidthChanged: if (split.resizing && !tab.narrow) tab.listWidth = width
             spacing: Kirigami.Units.smallSpacing
 
             RowLayout {
@@ -301,17 +328,11 @@ Item {
             }
         }
 
-        Kirigami.Separator {
-            visible: !tab.narrow
-            Layout.fillHeight: true
-        }
-
         // The open conversation, or another notification in full
         Item {
             visible: !tab.narrow || tab.opened
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.leftMargin: tab.narrow ? 0 : Kirigami.Units.gridUnit
+            QQC2.SplitView.fillWidth: true
+            QQC2.SplitView.minimumWidth: tab.narrow ? 0 : Kirigami.Units.gridUnit * 18
 
             Kirigami.PlaceholderMessage {
                 anchors.centerIn: parent
