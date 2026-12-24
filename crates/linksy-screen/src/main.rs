@@ -21,9 +21,10 @@
 //! `linksy-screen share --camera --socket PATH [--test]` shares this device's camera
 //! instead of a screen.
 //!
-//! `linksy-screen webcam --socket PATH [--name NAME] [--fps 30|60]` does the opposite end of a camera
+//! `linksy-screen webcam --socket PATH [--name NAME] [--fps 30|60] [--write]` does the opposite end of a camera
 //! session: decodes the stream read from the socket and offers it to every app as a
-//! PipeWire camera called NAME (browsers, Meet, GNOME Snapshot, OBS…).
+//! PipeWire camera called NAME (browsers, Meet, GNOME Snapshot, OBS…). `--write` writes the
+//! frames to the Linksy Camera device here, not through `v4l2sink`.
 //!
 //! `linksy-screen speaker --socket PATH [--test]` plays the sound a phone shares with its screen
 //! (raw 16-bit 48 kHz stereo PCM) on this computer's speakers; `--test` plays nothing.
@@ -36,6 +37,7 @@
 mod mutter;
 mod outputs;
 mod portal;
+mod v4l2;
 mod virtual_mic;
 mod wlr;
 mod x11;
@@ -55,6 +57,8 @@ struct Args {
     webcam: Option<String>,
     /// `webcam` mode: the frame rate the stream comes at (30 or 60).
     fps: u32,
+    /// `webcam` mode: write the frames to the camera device here, not through `v4l2sink`.
+    write: bool,
     /// `mic` mode: publish the incoming audio as a microphone with this name.
     microphone: Option<String>,
     /// The video bitrate in kbit/s (16000 on a local network or cable, less over the internet).
@@ -90,7 +94,7 @@ fn parse_args() -> Result<Args, String> {
         Some("mic") => (None, Some("Linksy Microphone".to_string())),
         _ => {
             return Err("usage: linksy-screen share --socket PATH [--token-file PATH] [--camera | --mic | --control | --input-only] [--virtual [--size WxH]] [--output NAME] [--bitrate KBPS] [--max-fps 30|60] [--test]\n       \
-                        linksy-screen webcam --socket PATH [--name NAME] [--fps 30|60]\n       \
+                        linksy-screen webcam --socket PATH [--name NAME] [--fps 30|60] [--write]\n       \
                         linksy-screen mic --socket PATH [--name NAME]\n       \
                         linksy-screen speaker --socket PATH [--test]"
                 .into());
@@ -99,7 +103,7 @@ fn parse_args() -> Result<Args, String> {
     let (mut socket, mut token_file, mut control, mut test, mut camera, mut mic) = (None, None, false, false, false, false);
     let (mut input_only, mut output) = (false, None);
     let (mut bitrate, mut max_fps) = (16_000u32, MAX_FPS);
-    let mut fps = 30;
+    let (mut fps, mut write) = (30, false);
     let (mut is_virtual, mut size) = (false, (1920, 1080));
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -119,12 +123,13 @@ fn parse_args() -> Result<Args, String> {
             "--camera" => camera = true,
             "--mic" => mic = true,
             "--fps" => fps = args.next().and_then(|v| v.parse().ok()).filter(|f| matches!(f, 30 | 60)).ok_or("--fps takes 30 or 60")?,
+            "--write" => write = true,
             "--name" if webcam.is_some() => webcam = args.next(),
             "--name" if microphone.is_some() => microphone = args.next(),
             other => return Err(format!("unknown option {other}")),
         }
     }
-    Ok(Args { webcam, fps, microphone, bitrate, max_fps, speaker, camera, mic, socket: socket.ok_or("--socket is required")?, token_file, control, input_only, virtual_size: is_virtual.then_some(size), output, test })
+    Ok(Args { webcam, fps, write, microphone, bitrate, max_fps, speaker, camera, mic, socket: socket.ok_or("--socket is required")?, token_file, control, input_only, virtual_size: is_virtual.then_some(size), output, test })
 }
 
 fn main() -> ExitCode {
@@ -232,7 +237,7 @@ fn check() -> ExitCode {
 fn run(args: Args) -> Result<(), String> {
     gst::init().map_err(|e| e.to_string())?;
     if let Some(name) = &args.webcam {
-        return webcam(&args.socket, name, args.fps);
+        return webcam(&args.socket, name, args.fps, args.write);
     }
     if let Some(name) = &args.microphone {
         return microphone(&args.socket, name);
@@ -709,11 +714,13 @@ fn fixed_rate(fps: u32) -> String {
 /// too: the device only says it's a camera while something writes to it (what browsers
 /// need), and PipeWire looked at it before that, so PipeWire apps (OBS's camera source)
 /// would list it blank. An install that lacks one of the two elements keeps the other
-/// (desktop#85: no `v4l2sink` ended the camera at once).
-fn camera_sink(device: Option<&std::path::Path>, v4l2sink: bool, pipewiresink: bool, pipewire: &str) -> Result<String, String> {
+/// (desktop#85: no `v4l2sink` ended the camera at once). With `write`, the device gets its
+/// frames from `write_frames` and `v4l2sink` isn't needed.
+fn camera_sink(device: Option<&std::path::Path>, v4l2sink: bool, pipewiresink: bool, pipewire: &str, write: bool) -> Result<String, String> {
     // An open V4L2 reader can keep its old dimensions across a camera restart.
     // Negotiate those dimensions on this branch while PipeWire keeps the phone's size.
-    let device = device.map(|d| format!("videoscale ! v4l2sink device={} sync=false", d.display()));
+    let device = device.map(|d| if write { WRITE_BRANCH.to_string() } else { format!("videoscale ! v4l2sink device={} sync=false", d.display()) });
+    let v4l2sink = v4l2sink || write;
     // PipeWire takes no frames while no app reads the camera: they are dropped here, or
     // the phone's stream would back up behind them
     let pipewire = format!("queue leaky=downstream max-size-buffers=2 ! {pipewire}");
@@ -735,9 +742,88 @@ fn camera_sink(device: Option<&std::path::Path>, v4l2sink: bool, pipewiresink: b
     }
 }
 
+/// The device's branch when Linksy writes the frames itself: the picture at the size the
+/// device is at, for `write_frames` to take.
+const WRITE_BRANCH: &str = "videoscale name=camfit ! capsfilter name=camsize ! fakesink name=camframes sync=false";
+
+/// Feed the camera device from `WRITE_BRANCH`. `open` readies the device for the picture
+/// size the phone sends and says the size the device is at; it is asked again when the
+/// phone's size changes, the device closed first, since only a new writer sets a size. The
+/// picture is scaled when the two differ, as when an app that has the camera open holds its
+/// size (desktop#109).
+fn write_frames<W, O>(pipeline: &gst::Element, open: O)
+where
+    W: std::io::Write + Send + 'static,
+    O: FnMut(v4l2::Size) -> Result<(W, v4l2::Size), String> + Send + 'static,
+{
+    struct Device<W, O> {
+        open: O,
+        asked: Option<v4l2::Size>,
+        at: v4l2::Size,
+        file: Option<W>,
+        spare: Vec<u8>,
+    }
+    fn fail(pad: &gst::Pad, why: String) {
+        if let Some(element) = pad.parent_element() {
+            gst::element_error!(element, gst::ResourceError::Write, ("{why}"));
+        }
+    }
+    let Some(bin) = pipeline.downcast_ref::<gst::Bin>() else { return };
+    let (Some(fit), Some(size), Some(frames)) = (bin.by_name("camfit"), bin.by_name("camsize"), bin.by_name("camframes")) else { return };
+    let (Some(arriving), Some(written)) = (fit.static_pad("sink"), frames.static_pad("sink")) else { return };
+    let device = std::sync::Arc::new(std::sync::Mutex::new(Device { open, asked: None, at: (0, 0), file: None, spare: Vec::new() }));
+    let opened = device.clone();
+    // The phone's size, before the scaler hears of it
+    arriving.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |pad, info| {
+        let Some(gst::PadProbeData::Event(event)) = &info.data else { return gst::PadProbeReturn::Ok };
+        let gst::EventView::Caps(caps) = event.view() else { return gst::PadProbeReturn::Ok };
+        let Some(asked) = picture_size(caps.caps()) else { return gst::PadProbeReturn::Ok };
+        let mut device = opened.lock().unwrap();
+        if device.asked == Some(asked) {
+            return gst::PadProbeReturn::Ok;
+        }
+        (device.asked, device.file) = (Some(asked), None);
+        match (device.open)(asked) {
+            Ok((file, at)) => {
+                // Square pixels: a picture of another shape gets borders, not stretched
+                let fitted = gst::Caps::builder("video/x-raw").field("width", at.0 as i32).field("height", at.1 as i32).field("pixel-aspect-ratio", gst::Fraction::new(1, 1)).build();
+                size.set_property("caps", fitted);
+                (device.file, device.at) = (Some(file), at);
+            }
+            Err(e) => fail(pad, e),
+        }
+        gst::PadProbeReturn::Ok
+    });
+    written.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+        let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else { return gst::PadProbeReturn::Ok };
+        let Ok(frame) = buffer.map_readable() else { return gst::PadProbeReturn::Ok };
+        let mut device = device.lock().unwrap();
+        let Device { at, file, spare, .. } = &mut *device;
+        let (Some(to), Some(frame)) = (file.as_mut(), v4l2::packed(&frame, *at, spare)) else { return gst::PadProbeReturn::Ok };
+        // One write a frame: the device takes each write for a whole picture
+        let done = loop {
+            match to.write(frame) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                done => break done,
+            }
+        };
+        if let Err(e) = done {
+            *file = None;
+            fail(pad, format!("the Linksy Camera device took no frame: {e}"));
+        }
+        gst::PadProbeReturn::Ok
+    });
+}
+
+/// The width and height in a picture's caps.
+fn picture_size(caps: &gst::CapsRef) -> Option<v4l2::Size> {
+    let s = caps.structure(0)?;
+    Some((u32::try_from(s.get::<i32>("width").ok()?).ok()?, u32::try_from(s.get::<i32>("height").ok()?).ok()?))
+}
+
 /// The receiving end of a camera session: decode and offer it as a camera for as long as
 /// the stream lasts: on the Linksy Camera device when there is one, else to PipeWire apps.
-fn webcam(socket: &std::path::Path, name: &str, fps: u32) -> Result<(), String> {
+fn webcam(socket: &std::path::Path, name: &str, fps: u32, write: bool) -> Result<(), String> {
     let input = UnixStream::connect(socket).map_err(|e| format!("{}: {e}", socket.display()))?;
     let decoder = ["avdec_h264", "vah264dec", "openh264dec"]
         .into_iter()
@@ -754,14 +840,35 @@ fn webcam(socket: &std::path::Path, name: &str, fps: u32) -> Result<(), String> 
          stream-properties=\"props,media.class=Video/Source,media.role=Camera,node.name=linksy-camera,node.description=\\\"{name}\\\"\""
     );
     let has = |element: &str| gst::ElementFactory::find(element).is_some();
-    let sink = camera_sink(camera_device().as_deref(), has("v4l2sink"), has("pipewiresink"), &pipewire)?;
+    let device = camera_device();
+    let sink = camera_sink(device.as_deref(), has("v4l2sink"), has("pipewiresink"), &pipewire, write)?;
     let description = format!(
         "fdsrc fd={} ! h264parse ! {decoder} ! videoconvert ! video/x-raw,format=YUY2 \
          ! {} ! identity name={NO_COLORIMETRY} ! {sink}",
         input.as_raw_fd(),
         fixed_rate(fps)
     );
-    let result = play_with(&description, drop_colorimetry);
+    let result = match device.filter(|_| write) {
+        Some(device) => {
+            let open = move |size: v4l2::Size| {
+                let (file, at) = v4l2::open(&device, size, fps)?;
+                let fitted = if at == size { String::new() } else { format!(", fitted to the {}x{} an app that has the camera open holds it at", at.0, at.1) };
+                eprintln!(
+                    "linksy-screen: the camera's frames are written to {} by Linksy itself, {}x{} at {fps} fps{fitted} (v4l2sink can't feed this device with {})",
+                    device.display(),
+                    size.0,
+                    size.1,
+                    gst::version_string()
+                );
+                Ok((file, at))
+            };
+            play_with(&description, |pipeline| {
+                drop_colorimetry(pipeline);
+                write_frames(pipeline, open);
+            })
+        }
+        None => play_with(&description, drop_colorimetry),
+    };
     drop(input);
     result
 }
@@ -925,13 +1032,14 @@ fn play_with(description: &str, setup: impl FnOnce(&gst::Element)) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_sink, drop_colorimetry, falls_behind, mic_gain, NO_COLORIMETRY};
+    use super::{camera_sink, drop_colorimetry, falls_behind, mic_gain, play_with, write_frames, NO_COLORIMETRY, WRITE_BRANCH};
     use gstreamer as gst;
     use std::path::Path;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn a_camera_goes_to_the_device_and_to_pipewire() {
-        let sink = camera_sink(Some(Path::new("/dev/video9")), true, true, "pipewiresink").unwrap();
+        let sink = camera_sink(Some(Path::new("/dev/video9")), true, true, "pipewiresink", false).unwrap();
         assert!(sink.starts_with("tee name=cam"));
         assert!(sink.contains("! videoscale ! v4l2sink device=/dev/video9"));
         assert!(sink.ends_with("! pipewiresink"));
@@ -940,20 +1048,108 @@ mod tests {
     #[test]
     fn a_camera_without_v4l2sink_is_still_offered_to_pipewire() {
         let alone = "tee ! queue leaky=downstream max-size-buffers=2 ! pipewiresink";
-        assert_eq!(camera_sink(Some(Path::new("/dev/video9")), false, true, "pipewiresink").unwrap(), alone);
-        assert_eq!(camera_sink(None, false, true, "pipewiresink").unwrap(), alone);
-        assert_eq!(camera_sink(None, true, true, "pipewiresink").unwrap(), alone);
+        assert_eq!(camera_sink(Some(Path::new("/dev/video9")), false, true, "pipewiresink", false).unwrap(), alone);
+        assert_eq!(camera_sink(None, false, true, "pipewiresink", false).unwrap(), alone);
+        assert_eq!(camera_sink(None, true, true, "pipewiresink", false).unwrap(), alone);
     }
 
     #[test]
     fn a_camera_without_pipewiresink_is_still_on_the_device() {
-        assert_eq!(camera_sink(Some(Path::new("/dev/video9")), true, false, "pipewiresink").unwrap(), "videoscale ! v4l2sink device=/dev/video9 sync=false");
+        assert_eq!(camera_sink(Some(Path::new("/dev/video9")), true, false, "pipewiresink", false).unwrap(), "videoscale ! v4l2sink device=/dev/video9 sync=false");
     }
 
     #[test]
     fn a_camera_with_nowhere_to_go_says_what_to_install() {
-        assert!(camera_sink(Some(Path::new("/dev/video9")), false, false, "pipewiresink").unwrap_err().contains("gst-plugins-good"));
-        assert!(camera_sink(None, true, false, "pipewiresink").unwrap_err().contains("PipeWire"));
+        assert!(camera_sink(Some(Path::new("/dev/video9")), false, false, "pipewiresink", false).unwrap_err().contains("gst-plugins-good"));
+        assert!(camera_sink(None, true, false, "pipewiresink", false).unwrap_err().contains("PipeWire"));
+    }
+
+    #[test]
+    fn without_v4l2sink_a_camera_can_still_be_written_here() {
+        for v4l2sink in [true, false] {
+            let sink = camera_sink(Some(Path::new("/dev/video9")), v4l2sink, true, "pipewiresink", true).unwrap();
+            assert_eq!(sink, format!("tee name=cam ! queue leaky=downstream max-size-buffers=2 ! {WRITE_BRANCH} cam. ! queue leaky=downstream max-size-buffers=2 ! pipewiresink"));
+            assert_eq!(camera_sink(Some(Path::new("/dev/video9")), v4l2sink, false, "pipewiresink", true).unwrap(), WRITE_BRANCH);
+        }
+        // No device: nothing to write to
+        assert_eq!(camera_sink(None, true, true, "pipewiresink", true).unwrap(), "tee ! queue leaky=downstream max-size-buffers=2 ! pipewiresink");
+    }
+
+    /// A stand-in for the camera device, which notes what is done to it.
+    struct Device(Arc<Mutex<Vec<String>>>);
+
+    impl std::io::Write for Device {
+        fn write(&mut self, frame: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().push(format!("frame of {}", frame.len()));
+            Ok(frame.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Drop for Device {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().push("closed".into());
+        }
+    }
+
+    /// What happens to a device that is at `answer(size asked)` when `pictures` is written to it, repeats left out.
+    fn written(pictures: &str, answer: impl Fn((u32, u32)) -> Result<(u32, u32), String> + Send + 'static) -> (Result<(), String>, Vec<String>) {
+        gst::init().unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let noted = log.clone();
+        let open = move |size: (u32, u32)| {
+            noted.lock().unwrap().push(format!("opened for {}x{}", size.0, size.1));
+            let at = answer(size)?;
+            Ok((Device(noted.clone()), at))
+        };
+        let result = play_with(&format!("{pictures} ! {WRITE_BRANCH}"), |pipeline| write_frames(pipeline, open));
+        let mut log = log.lock().unwrap().clone();
+        log.dedup();
+        (result, log)
+    }
+
+    fn picture(width: u32, height: u32) -> String {
+        format!("videotestsrc num-buffers=4 ! video/x-raw,format=YUY2,width={width},height={height},framerate=30/1")
+    }
+
+    #[test]
+    fn the_device_is_written_at_the_size_the_phone_sends() {
+        let (result, log) = written(&picture(320, 240), Ok);
+        assert_eq!(result, Ok(()));
+        assert_eq!(log, ["opened for 320x240", "frame of 153600", "closed"]);
+    }
+
+    #[test]
+    fn a_device_an_app_holds_at_another_size_gets_the_picture_at_that_size() {
+        let (result, log) = written(&picture(320, 240), |_| Ok((640, 360)));
+        assert_eq!(result, Ok(()));
+        assert_eq!(log, ["opened for 320x240", "frame of 460800", "closed"]);
+        // An odd width: rows of 2 x 161 bytes, without GStreamer's padding to 324
+        let (_, log) = written(&picture(320, 240), |_| Ok((161, 120)));
+        assert_eq!(log[1], "frame of 38640");
+    }
+
+    #[test]
+    fn a_new_size_from_the_phone_opens_the_device_again() {
+        let pictures = format!("concat name=phone {} ! phone. {} ! phone. phone.", picture(320, 240), picture(640, 480));
+        let (result, log) = written(&pictures, Ok);
+        assert_eq!(result, Ok(()));
+        assert_eq!(log, ["opened for 320x240", "frame of 153600", "closed", "opened for 640x480", "frame of 614400", "closed"]);
+    }
+
+    #[test]
+    fn a_device_that_does_not_open_or_takes_no_frame_ends_the_camera() {
+        let (result, log) = written(&picture(320, 240), |_| Err("held by another app".into()));
+        assert!(result.unwrap_err().contains("held by another app"));
+        assert_eq!(log, ["opened for 320x240"]);
+        // /dev/full takes no write
+        gst::init().unwrap();
+        let open = |size| Ok((std::fs::File::options().write(true).open("/dev/full").map_err(|e| e.to_string())?, size));
+        let result = play_with(&format!("{} ! {WRITE_BRANCH}", picture(320, 240)), |pipeline| write_frames(pipeline, open));
+        assert!(result.unwrap_err().contains("took no frame"));
     }
 
 
