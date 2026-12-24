@@ -528,6 +528,27 @@ and close the other with reason `duplicate`.
 - **Idle close:** a connection with no transfer or prompt in progress and no message for
   **60 s** is closed (QUIC close code 0, reason `idle`) — unless either side said
   `stay_connected: true`. The next send dials again.
+- **Kept links (desktop 0.20, in the core):** a notification that waits for a dial is late,
+  so the link between a phone that announces `notifications` and a computer (`kind`
+  `desktop` or `laptop`) is not closed for being idle, on the network and over USB. Each
+  side works it out from the two `DeviceInfo`s and says `stay_connected: true` in its
+  `hello`/`welcome` to that one device, so a side that doesn't know the rule (a phone app
+  on an older core) keeps the link too. It is never kept through the relay (`Link::Away`).
+  A computer also keeps the link to a phone it sends its own notifications to (§4.25,
+  `node.keep_link(id, on)`). A kept link that ends is dialed again 0.5 s later, when the
+  device is seen on the network, and when the network changes; a device that doesn't answer
+  is dialed 8 times over about 18 minutes (15 s, 30 s, 60 s … 5 minutes apart) and then
+  left alone until one of those happens or it connects by itself. The cost on the phone is
+  QUIC's keep-alive, one small packet every 10 s, the same as Stay Connected.
+- **Delivery is confirmed:** `notification_posted`, `notification_removed`,
+  `notification_dismiss`, `computer_notification` and `clipboard` return only when the other
+  side's QUIC stack has the whole message (the stream is acknowledged), within 2 s (10 s
+  through the relay). A link that doesn't confirm is closed, dialed again and the message is
+  sent once more: a device back from sleep often holds a link that looks open and leads
+  nowhere. The receiver may so get one of these twice; they are all safe to apply twice
+  (same `key`, same text). `notification_reply` and `notification_action` are never sent
+  twice: the link is checked first (a ping, 2 s), dialed again if it is gone, and the message
+  goes once; an error means it may not have arrived.
 - Listening costs nothing; incoming connections are always accepted, so a phone can be
   reached while the app's service is running.
 
@@ -2405,6 +2426,16 @@ Earlier notes, still valid:
 
 ## 7. Open items affecting mobile
 
+- [ ] **Notifications at once (desktop 0.20, §4.6 "Kept links").** With the core at this
+      change the phone keeps its link to each computer while `notifications` is announced,
+      dials it again by itself, and `post_notification` resends once over a link that went
+      quiet. What is left for the app: stop dropping what could not be sent. Keep the last
+      notification per `key` for a computer that didn't take it (a few dozen at most, a few
+      minutes at most), send them when `Event::Connected` comes for it, and don't skip a
+      computer for 60 s after one failed dial. Call `node.network_changed()` on every
+      connectivity change (Wi-Fi joined, left, changed), which is what dials the kept
+      links again at once. A phone on an older core already keeps the link (the computer
+      asks for it in its `welcome`), it only lacks the resend and the dial by itself.
 - [ ] **Direct links phone to phone (§4.17 "Phone to phone").** Announce `direct_group` next
       to `direct_host` and `direct_join` (Android 10+). Host on `DirectWanted { group: Some(g) }`:
       `createGroup` with the Builder (name, passphrase, 5 GHz), then `invite` with the group
@@ -2886,3 +2917,9 @@ robust against any encoder (GPU ones may slice too):
   from away, in both directions; `sms_send` is limited to 10 recipients and 1600 characters, and
   `limit` is clamped at 100 on receipt. Phone to-do: ask for the same away permission before
   pushing `sms_message`, and ask the user before sending a text that a computer asked for.
+- **2026-12-24** — **Kept links and confirmed delivery** (§4.6), desktop 0.20, in the core, no
+  new message: the link between a phone that announces `notifications` and a computer stays
+  open on the network and over USB (each side says `stay_connected` to that one device) and
+  is dialed again when it ends; notifications and clipboard text wait for the other side to
+  have them and are sent once more over a link that went quiet. Phone to-do in §7: keep and
+  resend what a computer didn't take, and call `network_changed()` on connectivity changes.
