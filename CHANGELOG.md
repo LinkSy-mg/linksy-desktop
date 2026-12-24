@@ -10,7 +10,17 @@ Linksy for Linux. Each version's section becomes its release notes.
   what you copied there comes back. The text, one small file or an image; several or big
   files are not sent unasked.
 
+### Changed
+- **The Qt app uses the whole window.** A device's page is as wide as the window on every tab,
+  the Inbox, Gallery and History fill the room under the tabs with one scrollbar each, the
+  divider in the Inbox can be dragged, and Preferences is cards with its sections in a sidebar
+  (#121, thanks @yurividal).
+
 ### Fixed
+- **The Qt app still opens after a Qt update.** Built against the distribution's own Qt (the
+  AUR package, a build from source), its window stopped opening at the next Qt update
+  ("Qt_6.12.0_PRIVATE_API not found"). It no longer depends on one exact Qt (#124, thanks
+  @yurividal).
 - **Controlling a phone in landscape.** In the Qt app the pointer was mapped onto the screen's
   old shape after the phone turned, so clicks landed in the wrong place. The picture's size is
   now followed while it plays (linksy-releases#14).
