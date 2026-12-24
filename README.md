@@ -288,7 +288,7 @@ What's next is in [ROADMAP.md](ROADMAP.md).
 - [x] GTK4/libadwaita app: device pages with an activity timeline, Add Device hub, Preferences
 - [x] Activity history kept by the service (`linksy history`)
 - [x] Clipboard sharing (text, images and single files up to 10 MB, on demand: app ⋯ menu or `linksy clip`; received content is copied via wl-copy/xclip/xsel)
-- [x] Automatic clipboard sync, computer to phone, where the desktop allows watching the clipboard (KDE, wlroots; not GNOME)
+- [x] Sync Clipboard, a switch per device, off by default: text copied here goes to the device as it is copied (KDE Plasma, Hyprland, Sway, niri, X11, and GNOME through XWayland), and its text lands here without a notice; passwords from a password manager, files and images are never sent by themselves
 - [x] "Send with Linksy" in Files (right-click; with nautilus-python, else → Scripts), Dolphin and Thunar (Send To), "Open With Linksy" for files and folders
 - [x] Away from home: paired devices reach each other over the internet (iroh, Linksy's relay), for a week after they last met on the same network; screens, files, camera and microphone stay local unless allowed per device
 - [x] Locate a phone (`linksy locate`), asked once, never tracked

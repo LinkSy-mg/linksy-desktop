@@ -191,6 +191,21 @@ tiles on the phone's deck (§4.28).
 - **Done when:** a deck with a CPU, a memory and a battery tile shows them moving within
   two seconds of the computer changing, and a deck with none makes the computer read nothing.
 
+### Automatic clipboard sync — M
+Text copied on one side is ready to paste on the other (§4.29).
+- **Desktop (done, unreleased):** Sync Clipboard, a switch on each device's page, off until
+  turned on. While it is on, text copied on the computer goes to the device as it is copied,
+  and what the device sends lands on the clipboard without a notice. Never sent by itself:
+  what a password manager marked as secret, files, images. It hears copies on KDE Plasma,
+  Hyprland, Sway, niri and X11, and on GNOME through XWayland (not from the Flatpak there).
+  Both apps.
+- **Phone:** Android only lets the app in front, or the keyboard, read the clipboard. It
+  has "Send what you copy", for when Linksy comes to the front, and "Copy to Computer" in
+  Android's text menu. To do: follow the computer's switch instead of settings of its own,
+  and a Quick Settings tile that sends the clipboard in one tap from any app.
+- **Done when:** text copied on the computer is ready to paste on the phone with no
+  button, and text copied on the phone reaches the computer with one tap at most.
+
 ## Later
 
 ### Transfers with no shared network — M
@@ -264,15 +279,6 @@ phone, where it is touched. The computer decides what the phone may run.
 - **Maybe** because the audio part depends on hardware we don't control. If it isn't
   reliable, only call control ships.
 
-### Automatic clipboard sync — M
-Today, sending the clipboard is a button.
-- **Computer to phone:** automatic wherever the desktop allows watching the clipboard
-  (KDE, Hyprland, Sway, X11; not GNOME).
-- **Phone to computer:** Android only lets the app in front, or the keyboard, read the
-  clipboard. Automatic while Linksy is open, and through a "Copy to Computer" entry in
-  Android's text menu otherwise.
-- **Done when:** text copied on one side is ready to paste on the other, with no button.
-
 ### Videos open where you left off — S
 Builds on Open on PC (0.2) and the notification listener (0.11), which lets the phone see
 what's playing and where.
@@ -290,8 +296,9 @@ what's playing and where.
   which a sideloaded app can't have. Over the cable it works already.
 - **Texting from the computer through SMS permissions.** The same block applies. Texts reach
   the computer as the phone's notifications, with Reply.
-- **Automatic clipboard sync on GNOME.** GNOME doesn't let apps watch the clipboard; manual
-  Send Clipboard stays.
+- **Reading the phone's clipboard in the background.** Android lets only the app in front,
+  or the keyboard, read it. What is copied on the phone goes when Linksy is opened, or with
+  one tap.
 - The caller's name, browsing the phone's whole storage, Windows and macOS, and unlocking the
   computer from the phone.
 
