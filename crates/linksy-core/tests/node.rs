@@ -1459,7 +1459,7 @@ async fn settings_persist_and_rename_reaches_peers() {
 async fn new_features_reach_peers() {
     let (a, b) = paired_with(|c| c.idle_after = Duration::from_millis(300)).await;
     let mut ra = a.node.subscribe();
-    let features = vec!["files".to_string(), "notifications".to_string()];
+    let features = vec!["files".to_string(), "gallery".to_string()];
     b.node.set_features(features.clone()).await;
     assert_eq!(b.node.info().features, features);
     let heard = wait_for(&mut ra, |e| match e {
@@ -2654,4 +2654,83 @@ async fn a_device_without_room_says_so_when_it_declines() {
     .await;
     assert!(reason.contains("Beta doesn't have room for this"), "{reason}");
     assert!(reason.contains("4.1 KB"), "{reason}");
+}
+
+fn mirroring_phone(c: &mut Config) {
+    c.kind = linksy_core::DeviceKind::Phone;
+    c.features = vec!["notifications".into()];
+    c.idle_after = Duration::from_millis(300);
+}
+
+/// A computer and a phone, paired; `phone` is how the phone starts.
+async fn computer_and_phone(phone: impl FnOnce(&mut Config)) -> (Dev, Dev) {
+    let pc = dev_with("Alpha", |c| c.idle_after = Duration::from_millis(300)).await;
+    let phone = dev_with("Beta", phone).await;
+    auto_answer(&pc.node, true);
+    auto_answer(&phone.node, true);
+    let mut on_phone = phone.node.subscribe();
+    phone.node.open_pairing();
+    pc.node.pair(phone.node.local_addr().unwrap()).await.unwrap();
+    wait_for(&mut on_phone, |e| matches!(e, Event::Connected { .. }).then_some(())).await;
+    (pc, phone)
+}
+
+fn linked(a: &Dev, b: &Dev) -> bool {
+    let id = b.node.info().id;
+    a.node.devices().iter().any(|d| d.device.id == id && d.connected)
+}
+
+#[tokio::test]
+async fn a_phone_that_mirrors_its_notifications_stays_linked_to_its_computer() {
+    let (pc, phone) = computer_and_phone(mirroring_phone).await;
+    let mut on_pc = pc.node.subscribe();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(linked(&pc, &phone) && linked(&phone, &pc));
+    assert!(!std::iter::from_fn(|| on_pc.try_recv().ok()).any(|e| matches!(e, Event::Disconnected { .. })));
+
+    // Mirroring turned off on the phone: the link is an ordinary one again, and closes.
+    phone.node.set_features(vec!["files".into()]).await;
+    wait_for(&mut on_pc, |e| matches!(e, Event::Disconnected { .. }).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_phone_that_does_not_mirror_is_not_kept() {
+    let (pc, _phone) = computer_and_phone(|c| {
+        mirroring_phone(c);
+        c.features.clear();
+    })
+    .await;
+    let mut on_pc = pc.node.subscribe();
+    wait_for(&mut on_pc, |e| matches!(e, Event::Disconnected { .. }).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_kept_link_that_drops_comes_back_by_itself() {
+    let (pc, phone) = computer_and_phone(mirroring_phone).await;
+    let mut on_pc = pc.node.subscribe();
+    let at = pc.node.peer_address(&phone.node.info().id).expect("connected");
+    assert!(pc.node.drop_link(at));
+    wait_for(&mut on_pc, |e| matches!(e, Event::Disconnected { .. }).then_some(())).await;
+    let started = std::time::Instant::now();
+    wait_for(&mut on_pc, |e| matches!(e, Event::Connected { .. }).then_some(())).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn the_app_can_keep_a_link_and_let_it_go() {
+    let (a, b) = paired_with(|c| c.idle_after = Duration::from_millis(300)).await;
+    let idb = b.node.info().id;
+    a.node.keep_link(&idb, true);
+    // Beta closes it once for being idle (it learns at the next handshake); it comes back
+    // and then stays.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let mut on_a = a.node.subscribe();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(linked(&a, &b));
+    assert!(!std::iter::from_fn(|| on_a.try_recv().ok()).any(|e| matches!(e, Event::Disconnected { .. })));
+
+    a.node.keep_link(&idb, false);
+    wait_for(&mut on_a, |e| matches!(e, Event::Disconnected { .. }).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!linked(&a, &b));
 }

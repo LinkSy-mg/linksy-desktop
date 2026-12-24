@@ -9,7 +9,7 @@
 //! Anything that needs the user's consent (pairing, incoming files) is surfaced as a
 //! request event with an id, and waits until [`Node::respond`] is called or it times out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -131,6 +131,15 @@ const AWAY_REST: Duration = Duration::from_secs(120);
 /// A link that doesn't acknowledge a message this long after a network change is gone.
 /// Phones in Wi-Fi power saving answer in well under a second.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// A device whose link is kept and that doesn't answer is dialed less and less often, up to
+/// this far apart, and this many times in all (about eighteen minutes).
+const REDIAL_MAX: Duration = Duration::from_secs(300);
+const REDIAL_TRIES: u32 = 8;
+/// A kept link that ended is dialed again this soon: time for the other side to be done
+/// closing it.
+const REDIAL_SOON: Duration = Duration::from_millis(500);
+/// The feature of a phone that mirrors its notifications (docs/protocol.md §4.5).
+const MIRRORS: &str = "notifications";
 /// Dialing a device seen on the network, away from home starts only this long after the
 /// network did, which answers in milliseconds when it's there.
 const AWAY_HEAD_START: Duration = Duration::from_secs(1);
@@ -535,6 +544,15 @@ pub fn link_of(addr: SocketAddr) -> Link {
     }
 }
 
+/// Whether `me` and `peer` keep a link on `link` open with nothing going on: a phone that
+/// mirrors its notifications and the computer they show on, so one shows the moment it is
+/// posted instead of after a dial, and the devices in `kept`.
+fn keeps_link(me: &DeviceInfo, peer: &DeviceInfo, link: Link, kept: &HashSet<Fingerprint>) -> bool {
+    let computer = |d: &DeviceInfo| matches!(d.kind, DeviceKind::Desktop | DeviceKind::Laptop);
+    let mirrors = |d: &DeviceInfo| d.features.iter().any(|f| f == MIRRORS);
+    link != Link::Away && ((mirrors(peer) && computer(me)) || (mirrors(me) && computer(peer)) || kept.contains(&peer.id))
+}
+
 /// A connection that arrives through a USB bridge (docs/protocol.md §4.11).
 pub fn over_usb(addr: SocketAddr) -> bool {
     link_of(addr) == Link::Usb
@@ -658,6 +676,11 @@ struct Inner {
     discovery_key: Mutex<DiscoveryKey>,
     /// One dial at a time per device, so concurrent sends share a connection.
     dialing: Mutex<HashMap<Fingerprint, Arc<tokio::sync::Mutex<()>>>>,
+    /// Devices whose link the app wants kept open ([`Node::keep_link`]).
+    kept: Mutex<HashSet<Fingerprint>>,
+    /// Dials of a kept link that failed in a row, and when the next one is due (none: not
+    /// until something changes).
+    redial: Mutex<HashMap<Fingerprint, (u32, Option<Instant>)>>,
     /// Offers being gathered into one prompt, per device.
     gathering: Mutex<HashMap<Fingerprint, Gathering>>,
     /// Accepted incoming sessions, for whoever runs the media side (the daemon).
@@ -761,6 +784,8 @@ impl Node {
                 cable_pairing: Mutex::new(None),
                 pairing_pending: std::sync::atomic::AtomicUsize::new(0),
                 dialing: Mutex::new(HashMap::new()),
+                kept: Mutex::default(),
+                redial: Mutex::default(),
                 gathering: Mutex::default(),
                 invite: Mutex::new(None),
                 import_dir: Mutex::default(),
@@ -1557,10 +1582,13 @@ impl Node {
             });
             return;
         }
-        if self.stays() && self.inner.trust.lock().unwrap().contains(&device.id) && !self.is_connected(&device.id) {
-            let node = self.clone();
+        // Seen again: a link that is kept comes back now, not at the next round of dials.
+        let Some(known) = self.known(&device.id).filter(|_| !self.is_connected(&device.id)) else { return };
+        if self.keeps(&known, Link::Lan) {
+            self.inner.redial.lock().unwrap().remove(&device.id);
+            let (node, away) = (self.clone(), self.stays());
             tokio::spawn(async move {
-                if let Err(e) = node.ensure_connection(&device.id).await {
+                if let Err(e) = node.connect_to(&device.id, away).await {
                     debug!("connect to {} failed: {e}", device.name);
                 }
             });
@@ -1864,6 +1892,12 @@ impl Node {
     /// The connection to a paired device, dialing it at every address we know (in
     /// parallel) when there is none.
     async fn ensure_connection(&self, id: &Fingerprint) -> Result<(quinn::Connection, Arc<Activity>)> {
+        self.connect_to(id, true).await
+    }
+
+    /// [`Node::ensure_connection`], which also tries away from home, or (`away` off) on the
+    /// network only.
+    async fn connect_to(&self, id: &Fingerprint, away: bool) -> Result<(quinn::Connection, Arc<Activity>)> {
         let last_addr = self.inner.trust.lock().unwrap().get(id).ok_or(Error::NotPaired)?.last_addr;
         if let Some(live) = self.live(id) {
             return Ok(live);
@@ -1878,13 +1912,16 @@ impl Node {
         addrs.extend(last_addr.filter(|a| !addrs.contains(a) && link_of(*a) != Link::Away));
         // The network and away from home race. Away waits a moment for a device seen here,
         // and not at all for one that isn't: its last address may be on a network it left.
-        let away = async {
+        let through_away = async {
+            if !away {
+                return Err(Error::Unreachable);
+            }
             if nearby {
                 tokio::time::sleep(AWAY_HEAD_START).await;
             }
             self.away_connection(id).await
         };
-        let conn = first_ok(self.race_connect(&addrs, id), away).await?;
+        let conn = first_ok(self.race_connect(&addrs, id), through_away).await?;
         tokio::time::timeout(HANDSHAKE_TIMEOUT, self.handshake(conn, Intent::Connect, None)).await.map_err(|_| Error::Timeout)??;
         self.live(id).ok_or(Error::Unreachable)
     }
@@ -2036,7 +2073,7 @@ impl Node {
         match intent {
             Intent::Connect if trusted => {
                 self.clear_stale(&fp, &conn).await;
-                write_msg(&mut send, &self.welcome()).await?;
+                write_msg(&mut send, &self.welcome_to(&device, link_of(conn.remote_address()))).await?;
                 self.register(conn, device, fp, peer_stays);
             }
             Intent::Direct if trusted => {
@@ -2102,7 +2139,9 @@ impl Node {
         }
         let (mut send, mut recv) = conn.open_bi().await?;
         let scanned = invite.is_some();
-        let hello = Handshake::Hello { version: PROTOCOL_VERSION, device: self.info(), intent, stay_connected: self.stays(), invite, pairing: PAIRING_VERSION };
+        // What it last said about itself decides: its own answer comes after this.
+        let stay_connected = self.known(&fp).map_or_else(|| self.stays(), |d| self.keeps(&d, link_of(conn.remote_address())));
+        let hello = Handshake::Hello { version: PROTOCOL_VERSION, device: self.info(), intent, stay_connected, invite, pairing: PAIRING_VERSION };
         write_msg(&mut send, &hello).await?;
         let (device, peer_stays, pairing) = match tokio::time::timeout(HANDSHAKE_TIMEOUT, read_msg(&mut recv)).await.map_err(|_| Error::Timeout)?? {
             Handshake::Welcome { device, stay_connected, pairing } if device.id == fp => (crate::settings::tidy_peer(device), stay_connected, pairing),
@@ -2223,8 +2262,43 @@ impl Node {
         Handshake::Welcome { device: self.info(), stay_connected: self.stays(), pairing: PAIRING_VERSION }
     }
 
+    fn welcome_to(&self, device: &DeviceInfo, link: Link) -> Handshake {
+        Handshake::Welcome { device: self.info(), stay_connected: self.keeps(device, link), pairing: PAIRING_VERSION }
+    }
+
     fn stays(&self) -> bool {
         self.inner.settings.lock().unwrap().stay_connected
+    }
+
+    /// Whether the link with `peer` stays open with nothing going on, when it is on `link`:
+    /// always with Stay Connected, and otherwise, on the network or the cable, between a
+    /// phone that mirrors its notifications and a computer, and with a device the app keeps
+    /// ([`Node::keep_link`]). Never from away, where an idle link costs mobile data.
+    fn keeps(&self, peer: &DeviceInfo, link: Link) -> bool {
+        self.stays() || keeps_link(&self.info(), peer, link, &self.inner.kept.lock().unwrap())
+    }
+
+    /// What is known of a paired device that isn't connected: what it last said itself.
+    fn known(&self, id: &Fingerprint) -> Option<DeviceInfo> {
+        self.inner.trust.lock().unwrap().get(id).map(|t| t.device.clone())
+    }
+
+    /// Keep the link with `id` open on the network, or stop keeping it: for what has to
+    /// arrive the moment it happens, as this computer's notifications on a phone. Not saved.
+    pub fn keep_link(&self, id: &Fingerprint, on: bool) {
+        let added = {
+            let mut kept = self.inner.kept.lock().unwrap();
+            if on {
+                kept.insert(*id)
+            } else {
+                kept.remove(id);
+                false
+            }
+        };
+        if added {
+            self.inner.redial.lock().unwrap().remove(id);
+            self.reconnect_kept();
+        }
     }
 
     /// A new connection that isn't on a better link than the registered one (away while
@@ -2274,6 +2348,9 @@ impl Node {
             }
             if node.stays() {
                 node.reconnect_all();
+            } else {
+                node.inner.redial.lock().unwrap().clear();
+                node.reconnect_kept();
             }
         });
     }
@@ -2296,6 +2373,7 @@ impl Node {
             }
             peers.insert(id, Peer { conn: conn.clone(), device: device.clone(), dialer, activity: Activity::new(), peer_stays });
         }
+        self.inner.redial.lock().unwrap().remove(&id);
         if let Err(e) = self.inner.trust.lock().unwrap().touch(&device, conn.remote_address()) {
             warn!("could not save device address: {e}");
         }
@@ -2534,6 +2612,14 @@ impl Node {
             peers.remove(&device.id);
             drop(peers);
             self.emit(Event::Disconnected { id: device.id });
+            // A link that is kept comes back by itself when the device is still there.
+            if !self.stays() {
+                let node = self.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(REDIAL_SOON).await;
+                    node.reconnect_kept();
+                });
+            }
         }
     }
 
@@ -2917,7 +3003,36 @@ impl Node {
             tick.tick().await;
             if self.stays() {
                 self.reconnect_all();
+            } else {
+                self.reconnect_kept();
             }
+        }
+    }
+
+    /// Dial the paired devices whose link is kept ([`Node::keeps`]) and that are not
+    /// connected, on the network only. One that doesn't answer is tried less and less
+    /// often and then no more, until it is seen on the network again, the network changes
+    /// or it connects by itself: a phone that left home is not dialed all day.
+    fn reconnect_kept(&self) {
+        let (me, kept) = (self.info(), self.inner.kept.lock().unwrap().clone());
+        let targets: Vec<Fingerprint> =
+            self.inner.trust.lock().unwrap().list().into_iter().filter(|t| keeps_link(&me, &t.device, Link::Lan, &kept)).map(|t| t.device.id).collect();
+        let now = Instant::now();
+        for id in targets {
+            let resting = self.inner.redial.lock().unwrap().get(&id).is_some_and(|(_, due)| due.is_none_or(|due| now < due));
+            if resting || self.is_connected(&id) {
+                continue;
+            }
+            let node = self.clone();
+            tokio::spawn(async move {
+                if let Err(e) = node.connect_to(&id, false).await {
+                    debug!("reconnect to {} failed: {e}", id.short());
+                    let mut redial = node.inner.redial.lock().unwrap();
+                    let fails = redial.get(&id).map_or(0, |(n, _)| *n) + 1;
+                    let wait = RECONNECT_EVERY.saturating_mul(1 << (fails - 1).min(5)).min(REDIAL_MAX);
+                    redial.insert(id, (fails, (fails < REDIAL_TRIES).then(|| Instant::now() + wait)));
+                }
+            });
         }
     }
 
@@ -2944,8 +3059,10 @@ impl Node {
             if self.stays() {
                 continue;
             }
+            let (me, kept) = (self.info(), self.inner.kept.lock().unwrap().clone());
             for p in self.inner.peers.lock().unwrap().values() {
-                if !p.peer_stays && p.activity.idle_for().is_some_and(|d| d >= idle) {
+                let keeps = p.peer_stays || keeps_link(&me, &p.device, link_of(p.conn.remote_address()), &kept);
+                if !keeps && p.activity.idle_for().is_some_and(|d| d >= idle) {
                     debug!("closing idle connection to {}", p.device.name);
                     p.conn.close(0u32.into(), b"idle");
                 }
