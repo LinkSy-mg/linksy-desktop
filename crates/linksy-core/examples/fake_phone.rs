@@ -33,6 +33,8 @@
 //! speech, the way the phone sends its microphone (raw PCM, s16le, 48 kHz, mono, 10 ms at a
 //! time).
 //! `--picture FILE` sends that JPEG or PNG as the phone's picture.
+//! `--ping SECONDS` presses Ping that long after it started: a `notify` to every paired
+//! computer.
 //! `--location LAT,LON` answers "Locate" with that position (else it says no).
 //! `--away` turns on away from home, through LINKSY_RELAY or Linksy's relay.
 //! `--terminal CODE` opens a terminal on the computer, types `--type TEXT` (default
@@ -78,6 +80,7 @@ async fn main() {
     let (mut level, mut charging, mut seconds) = (None, false, 60);
     let mut notify = None;
     let mut notify_after = 0;
+    let mut ping: Option<u64> = None;
     let mut chats = false;
     let mut notifications_later: Option<u64> = None;
     let mut display: Option<std::path::PathBuf> = None;
@@ -161,6 +164,7 @@ async fn main() {
                 notify = Some((title, value()));
             }
             "--notify-after" => notify_after = value().parse().expect("--notify-after SECONDS"),
+            "--ping" => ping = Some(value().parse().expect("--ping SECONDS")),
             "--deck" => {
                 let run = value();
                 deck = Some(match run.split_once('=') {
@@ -291,6 +295,18 @@ async fn main() {
                 Err(e) => println!("notification to {}: {e}", t.device.name),
             }
         }
+    }
+    if let Some(after) = ping {
+        let node = node.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(after)).await;
+            for t in node.trusted() {
+                match node.notify(&t.device.id, "Ping", &format!("Ping from {}", node.info().name)).await {
+                    Ok(()) => println!("ping sent to {}", t.device.name),
+                    Err(e) => println!("ping to {}: {e}", t.device.name),
+                }
+            }
+        });
     }
     if let Some(s) = notifications_later {
         tokio::time::sleep(Duration::from_secs(s)).await;
