@@ -232,6 +232,9 @@ async fn main() {
     let node = Node::start(config).await.expect("start");
     let mut events = node.subscribe();
     println!("{} ({}) up", node.info().name, node.info().id.short());
+    if accept_pairing {
+        node.open_pairing();
+    }
     let connected = match connect {
         Some(addr) => match tokio::time::timeout(Duration::from_secs(10), node.connect(addr)).await {
             Ok(Ok(d)) => {
