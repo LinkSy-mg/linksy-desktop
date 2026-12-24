@@ -2506,21 +2506,24 @@ Earlier notes, still valid:
 
 ## 7. Open items affecting mobile
 
-- [ ] **Notifications at once (desktop 0.20, §4.6 "Kept links").** With the core at this
-      change the phone keeps its link to each computer while `notifications` is announced,
-      dials it again by itself, and `post_notification` resends once over a link that went
-      quiet. What is left for the app: stop dropping what could not be sent. Keep the last
-      notification per `key` for a computer that didn't take it (a few dozen at most, a few
-      minutes at most), send them when `Event::Connected` comes for it, and don't skip a
-      computer for 60 s after one failed dial. Call `node.network_changed()` on every
-      connectivity change (Wi-Fi joined, left, changed), which is what dials the kept
-      links again at once. A phone on an older core already keeps the link (the computer
-      asks for it in its `welcome`), it only lacks the resend and the dial by itself.
-- [ ] **Clipboard sync (§4.29).** Follow the computer's switch: keep what it said with
-      `clipboard_watch`, send the phone's clipboard to it while it is on (when Linksy comes
-      to the front, from the text menu, from a Quick Settings tile) and take its text
-      without a snack bar. To a computer that announces `clipboard_sync`, "Get its
-      clipboard" is only an ask.
+- [x] **Notifications at once (desktop 0.20, §4.6 "Kept links").** Built in the phone app
+      on 2026-12-24 for its next release (0.3.14), not tried on a real phone yet: the core
+      of 0.20.0, so the phone keeps its link to each computer while `notifications` is
+      announced, dials it again by itself, and `post_notification` resends once over a link
+      that went quiet. In the app, what a computer didn't take waits for it (the last 20,
+      two minutes, the newest per `key`) and goes when `Event::Connected` comes; a computer
+      that isn't there is dialed once every 30 s while something waits, not once for each
+      notification. A phone on an older core already keeps the link (the computer asks for
+      it in its `welcome`), it only lacks the resend and the dial by itself. Still to
+      measure: the delay on real Wi-Fi, a phone in Doze, and what the keep-alive every 10 s
+      costs a battery.
+- [x] **Clipboard sync (§4.29).** Built in the phone app on 2026-12-24 for 0.3.14, not
+      tried on a real phone yet: what each computer said with `clipboard_watch` is kept,
+      the phone's clipboard goes to it while it is on (when Linksy comes to the front, from
+      the text menu, from the Quick Settings tile "Send clipboard"), its text lands without
+      a snack bar, and to a computer that announces `clipboard_sync`, "Get its clipboard"
+      shows the computer's state instead of a switch. A clip its app marked secret is never
+      sent, by the tile either.
 - [ ] **Direct links phone to phone (§4.17 "Phone to phone").** Announce `direct_group` next
       to `direct_host` and `direct_join` (Android 10+). Host on `DirectWanted { group: Some(g) }`:
       `createGroup` with the Builder (name, passphrase, 5 GHz), then `invite` with the group
