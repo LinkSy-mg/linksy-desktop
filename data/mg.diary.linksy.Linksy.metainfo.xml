@@ -82,6 +82,11 @@
     <keyword>nearby</keyword>
   </keywords>
   <releases>
+    <release version="0.20.0" date="2026-12-24">
+      <description>
+        <p>Notifications from your phone arrive at once: the link to it stays open, comes back by itself, and a notification is sent again instead of lost. Sync Clipboard, a switch on each device's page, makes text you copy here ready to paste on the phone. A Ping from the phone no longer stops the service, typing from the phone on Hyprland and Sway loses no letters, and USB tethering stays on.</p>
+      </description>
+    </release>
     <release version="0.19.1" date="2026-11-30">
       <description>
         <p>Texts between a computer and a phone now need Allow Everything From Away when you are not at home, and a text is limited to 10 people and 1600 characters. The Inbox can show a phone's own texts, and prompts from away say "Allow This Session" instead of offering an Always Allow that could not work.</p>

@@ -2,7 +2,7 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
-## Unreleased
+## 0.20.0
 
 ### Added
 - **Sync Clipboard.** Text you copy on the computer is ready to paste on your phone, and what
@@ -45,14 +45,14 @@ Linksy for Linux. Each version's section becomes its release notes.
 - **A Ping no longer stops the service.** Tapping Ping on a phone made the service on the
   computer crash ("Cannot start a runtime from within a runtime") when no notification had been
   shown there in the half minute before, and whatever was in use ended with it. The ping is
-  now shown like any other notification (linksy-releases#15).
+  now shown like any other notification (linksy-releases#15, thanks @rizapasha).
 - **The Qt app still opens after a Qt update.** Built against the distribution's own Qt (the
   AUR package, a build from source), its window stopped opening at the next Qt update
   ("Qt_6.12.0_PRIVATE_API not found"). It no longer depends on one exact Qt (#124, thanks
   @yurividal).
 - **Controlling a phone in landscape.** In the Qt app the pointer was mapped onto the screen's
   old shape after the phone turned, so clicks landed in the wrong place. The picture's size is
-  now followed while it plays (linksy-releases#14).
+  now followed while it plays (linksy-releases#14, thanks @Riebeck-one).
 - **One-time codes in texts.** Android hides a one-time code in the SMS app's own notification
   ("Restricted content"), so a phone that gives its texts showed that on the computer and had no
   code to copy. The text now pops up from the phone's own messages instead, with its code copied
