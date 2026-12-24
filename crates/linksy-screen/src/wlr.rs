@@ -133,6 +133,8 @@ const NAMED: [(u32, u32); 39] = [
 
 const SHIFT: u32 = 1 << 0;
 const ALTGR: u32 = 1 << 7;
+/// Control, Alt or Super: held, what follows is a shortcut and not text.
+const SHORTCUT: u32 = 1 << 2 | 1 << 3 | 1 << 6;
 
 /// The codes of the keys that type, in the order of `ROWS`.
 fn typing() -> Vec<u32> {
@@ -255,8 +257,9 @@ impl Keys {
             let held = down(&self.held);
             let modifiers = match level {
                 None => held,
-                // A lowercase letter with Shift held is the capital, as on any keyboard
-                Some(0) if (0x61..=0x7a).contains(&keysym) => held & !ALTGR,
+                // A lowercase letter with Shift held is the capital, as on any keyboard, and a
+                // shortcut keeps its Shift on every key: Ctrl+Shift+1 is not Ctrl+1
+                Some(0) if (0x61..=0x7a).contains(&keysym) || held & SHORTCUT != 0 => held & !ALTGR,
                 Some(level) => held & !(SHIFT | ALTGR) | if level % 2 == 1 { SHIFT } else { 0 } | if level >= 2 { ALTGR } else { 0 },
             };
             self.tell(modifiers, &mut sends);
@@ -527,6 +530,12 @@ mod tests {
         assert_eq!(keys.key(0xffe1, false), [Key(42, false), Modifiers(0)]);
         assert_eq!(keys.key(0x61, false), [Key(30, false)]);
         assert!(keys.held.is_empty());
+        // A shortcut keeps its Shift: Ctrl+Shift+1 arrives as that
+        assert_eq!(keys.key(0xffe3, true), [Key(29, true), Modifiers(4)]);
+        assert_eq!(keys.key(0xffe1, true), [Key(42, true), Modifiers(4 | SHIFT)]);
+        assert_eq!(typed(&mut keys, "1"), [Key(2, true), Key(2, false)]);
+        assert_eq!(keys.key(0xffe1, false), [Key(42, false), Modifiers(4)]);
+        assert_eq!(keys.key(0xffe3, false), [Key(29, false), Modifiers(0)]);
         // Let go without a press, and of what has no key: nothing new
         assert_eq!(keys.key(0x1000444, false), []);
     }
