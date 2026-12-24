@@ -23,8 +23,8 @@
 //!
 //! `linksy-screen webcam --socket PATH [--name NAME] [--fps 30|60] [--write]` does the opposite end of a camera
 //! session: decodes the stream read from the socket and offers it to every app as a
-//! PipeWire camera called NAME (browsers, Meet, GNOME Snapshot, OBS…). `--write` writes the
-//! frames to the Linksy Camera device here, not through `v4l2sink`.
+//! PipeWire camera called NAME (browsers, Meet, GNOME Snapshot, OBS…). It exits with 4 when
+//! `v4l2sink` can't feed the Linksy Camera device; `--write` writes the frames to it instead.
 //!
 //! `linksy-screen speaker --socket PATH [--test]` plays the sound a phone shares with its screen
 //! (raw 16-bit 48 kHz stereo PCM) on this computer's speakers; `--test` plays nothing.
@@ -155,10 +155,21 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("linksy-screen: {e}");
-            if MISSING.load(Ordering::Relaxed) { ExitCode::from(MISSING_PIECE) } else { ExitCode::FAILURE }
+            if MISSING.load(Ordering::Relaxed) {
+                ExitCode::from(MISSING_PIECE)
+            } else if SINK_FAILED.load(Ordering::Relaxed) {
+                ExitCode::from(WRITE_FRAMES)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
+
+/// The exit code for "`v4l2sink` can't feed the Linksy Camera device here": the service
+/// starts the camera again with `--write`, and keeps to it (desktop#105).
+const WRITE_FRAMES: u8 = 4;
+static SINK_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// The exit code for "GStreamer lacks something here": the service tells the person, who
 /// would otherwise only see the session close (desktop#85).
@@ -821,6 +832,36 @@ fn picture_size(caps: &gst::CapsRef) -> Option<v4l2::Size> {
     Some((u32::try_from(s.get::<i32>("width").ok()?).ok()?, u32::try_from(s.get::<i32>("height").ok()?).ok()?))
 }
 
+/// Whether what `v4l2sink` answered to the last frame it was given is the stream error that
+/// writing the frames here gets around: GStreamer before 1.26 on v4l2loopback 0.14 and later
+/// (desktop#105). A device that is missing, busy or refuses the picture's size fails before
+/// any frame, and a phone that stopped sending is no error at all.
+fn sink_failed(flow: Option<Result<gst::FlowSuccess, gst::FlowError>>) -> bool {
+    flow == Some(Err(gst::FlowError::Error))
+}
+
+/// What the pipeline's sink of this kind, if it has one, answered to the last frame it was given.
+fn sink_flow(pipeline: &gst::Element, kind: &str) -> Option<Result<gst::FlowSuccess, gst::FlowError>> {
+    let mut sinks = pipeline.downcast_ref::<gst::Bin>()?.iterate_sinks().into_iter().flatten();
+    let sink = sinks.find(|e| e.factory().is_some_and(|f| f.name() == kind))?;
+    Some(sink.static_pad("sink")?.peer()?.last_flow_result())
+}
+
+/// Set `failed` if the pipeline's first error is its `kind` sink failing on a frame.
+fn note_sink_failure(pipeline: &gst::Element, kind: &'static str, failed: &'static AtomicBool) {
+    let (Some(bus), watched) = (pipeline.bus(), pipeline.downgrade()) else { return };
+    let first = AtomicBool::new(true);
+    // Looked at on the thread that posts the error: the end of stream it sends next
+    // replaces what the sink answered
+    bus.set_sync_handler(move |_, message| {
+        if message.type_() == gst::MessageType::Error && first.swap(false, Ordering::Relaxed) {
+            let sink = watched.upgrade().and_then(|pipeline| sink_flow(&pipeline, kind));
+            failed.store(sink_failed(sink), Ordering::Relaxed);
+        }
+        gst::BusSyncReply::Pass
+    });
+}
+
 /// The receiving end of a camera session: decode and offer it as a camera for as long as
 /// the stream lasts: on the Linksy Camera device when there is one, else to PipeWire apps.
 fn webcam(socket: &std::path::Path, name: &str, fps: u32, write: bool) -> Result<(), String> {
@@ -867,7 +908,10 @@ fn webcam(socket: &std::path::Path, name: &str, fps: u32, write: bool) -> Result
                 write_frames(pipeline, open);
             })
         }
-        None => play_with(&description, drop_colorimetry),
+        None => play_with(&description, |pipeline| {
+            drop_colorimetry(pipeline);
+            note_sink_failure(pipeline, "v4l2sink", &SINK_FAILED);
+        }),
     };
     drop(input);
     result
@@ -1032,9 +1076,10 @@ fn play_with(description: &str, setup: impl FnOnce(&gst::Element)) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_sink, drop_colorimetry, falls_behind, mic_gain, play_with, write_frames, NO_COLORIMETRY, WRITE_BRANCH};
+    use super::{camera_sink, drop_colorimetry, falls_behind, mic_gain, note_sink_failure, play_with, sink_failed, write_frames, NO_COLORIMETRY, WRITE_BRANCH};
     use gstreamer as gst;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -1073,6 +1118,64 @@ mod tests {
         }
         // No device: nothing to write to
         assert_eq!(camera_sink(None, true, true, "pipewiresink", true).unwrap(), "tee ! queue leaky=downstream max-size-buffers=2 ! pipewiresink");
+    }
+
+    #[test]
+    fn only_a_stream_error_in_the_sink_asks_for_frames_written_here() {
+        use gst::{FlowError, FlowSuccess};
+        assert!(sink_failed(Some(Err(FlowError::Error))));
+        // A size the device refuses, a pipeline shutting down, the stream's end, frames going through
+        for other in [Err(FlowError::NotNegotiated), Err(FlowError::Flushing), Err(FlowError::Eos), Err(FlowError::NotLinked), Ok(FlowSuccess::Ok)] {
+            assert!(!sink_failed(Some(other)), "{other:?}");
+        }
+        // No v4l2sink in the pipeline
+        assert!(!sink_failed(None));
+    }
+
+    /// Play `pictures` into a fakesink that takes `frames` of them and answers the next with
+    /// `refusal`, without a word, as `v4l2sink` does: how it ended, and whether the sink was
+    /// noted as why.
+    fn ended(pictures: &str, frames: usize, refusal: gst::FlowError, failed: &'static AtomicBool) -> (Result<(), String>, bool) {
+        use gst::prelude::*;
+        gst::init().unwrap();
+        let result = play_with(&format!("{pictures} ! fakesink name=end sync=false"), |pipeline| {
+            note_sink_failure(pipeline, "fakesink", failed);
+            let end = pipeline.downcast_ref::<gst::Bin>().unwrap().by_name("end").unwrap();
+            let taken = std::sync::atomic::AtomicUsize::new(0);
+            end.static_pad("sink").unwrap().add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                if taken.fetch_add(1, Ordering::Relaxed) < frames {
+                    return gst::PadProbeReturn::Ok;
+                }
+                info.flow_res = Err(refusal);
+                gst::PadProbeReturn::Handled
+            });
+        });
+        (result, failed.load(Ordering::Relaxed))
+    }
+
+    const PICTURES: &str = "videotestsrc num-buffers=5 ! video/x-raw,format=YUY2,width=32,height=24";
+
+    #[test]
+    fn a_sink_that_fails_on_a_frame_is_noted() {
+        static FAILED: AtomicBool = AtomicBool::new(false);
+        let (result, noted) = ended(PICTURES, 2, gst::FlowError::Error, &FAILED);
+        assert!(result.unwrap_err().contains("reason error (-5)"));
+        assert!(noted);
+    }
+
+    #[test]
+    fn a_camera_that_ends_or_fails_another_way_leaves_the_sink_out_of_it() {
+        static FAILED: AtomicBool = AtomicBool::new(false);
+        // The phone stops sending
+        assert_eq!(ended(PICTURES, 9, gst::FlowError::Error, &FAILED), (Ok(()), false));
+        // The device refuses the picture's size
+        let (result, noted) = ended(PICTURES, 0, gst::FlowError::NotNegotiated, &FAILED);
+        assert!(result.unwrap_err().contains("reason not-negotiated (-4)"));
+        assert!(!noted);
+        // Another element fails after the sink took frames
+        let (result, noted) = ended(&format!("{PICTURES} ! identity error-after=3"), 9, gst::FlowError::Error, &FAILED);
+        assert!(result.is_err());
+        assert!(!noted);
     }
 
     /// A stand-in for the camera device, which notes what is done to it.
