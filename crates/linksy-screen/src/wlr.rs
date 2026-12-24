@@ -3,7 +3,7 @@
 //! (wlr-virtual-pointer) and virtual keyboard (virtual-keyboard-unstable-v1), as wayvnc
 //! does. Both belong to the session; nothing outside it can type with them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd};
 use std::sync::Mutex;
@@ -113,15 +113,30 @@ fn pick(places: &[Place], want: &Want) -> Option<usize> {
 /// Absolute positions, as a share of this.
 const EXTENT: u32 = 0xffff;
 
-/// Keycodes stop at 255 (X11 apps, through Xwayland); the first is 8.
-const MAX_KEYS: usize = 247;
+/// The keyboard is a US one, each key with the evdev code it has on a real keyboard, for
+/// apps and compositors read the code too: Chromium drops a key whose code no keyboard has,
+/// and Hyprland looks for a shortcut at the code in the person's own layout
+/// (linksy-desktop#126).
+///
+/// The keys that type, a row at a time: the first one's code, what they type alone and
+/// with Shift. What a US keyboard doesn't type takes their third and fourth levels (AltGr).
+const ROWS: [(u32, &str, &str); 4] = [(2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"), (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")];
 
-/// The keys typed most, ready before the first: the printable ASCII, the controls, F1 to
-/// F12 and the modifiers. Anything else gets a key when it's typed.
-fn usual_keys() -> Vec<u32> {
-    let controls = [0xff0d, 0xff08, 0xff09, 0xff1b, 0xffff, 0xff50, 0xff51, 0xff52, 0xff53, 0xff54, 0xff55, 0xff56, 0xff57, 0xff63, 0xff61, 0xff67];
-    let modifiers = [0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe5, 0xffe9, 0xffea, 0xffeb, 0xffec, 0xfe03];
-    (0x20..=0x7e).chain(controls).chain(0xffbe..=0xffc9).chain(modifiers).collect()
+/// The other keys, with one level: space, the controls, F1 to F12 and the modifiers, each
+/// keysym with its code.
+const NAMED: [(u32, u32); 39] = [
+    (0xff1b, 1), (0xff08, 14), (0xff09, 15), (0xff0d, 28), (0xffe3, 29), (0xffe1, 42), (0xffe2, 54), (0xffe9, 56), (0x20, 57), (0xffe5, 58),
+    (0xffbe, 59), (0xffbf, 60), (0xffc0, 61), (0xffc1, 62), (0xffc2, 63), (0xffc3, 64), (0xffc4, 65), (0xffc5, 66), (0xffc6, 67), (0xffc7, 68),
+    (0xfe03, 84), (0xffc8, 87), (0xffc9, 88), (0xffe4, 97), (0xff61, 99), (0xffea, 100), (0xff50, 102), (0xff52, 103), (0xff55, 104),
+    (0xff51, 105), (0xff53, 106), (0xff57, 107), (0xff54, 108), (0xff56, 109), (0xff63, 110), (0xffff, 111), (0xffeb, 125), (0xffec, 126), (0xff67, 127),
+];
+
+const SHIFT: u32 = 1 << 0;
+const ALTGR: u32 = 1 << 7;
+
+/// The codes of the keys that type, in the order of `ROWS`.
+fn typing() -> Vec<u32> {
+    ROWS.iter().flat_map(|&(first, alone, _)| first..first + alone.len() as u32).collect()
 }
 
 /// The modifier a keysym holds, as its bit (Shift, Lock, Control, Mod1 for Alt, Mod4 for
@@ -138,32 +153,124 @@ fn modifier(keysym: u32) -> Option<(u32, &'static str)> {
     }
 }
 
-/// An XKB keymap with a key for each of `keysyms`, in order: evdev code 1 for the first.
-/// Lowercase letters have their capital on the second level, for Shift held by the viewer.
-fn keymap(keysyms: &[u32]) -> String {
+/// The XKB keymap of that keyboard, with `extra` (see `Keys`) on its spare levels.
+fn keymap(extra: &[u32]) -> String {
     let mut codes = String::new();
     let mut symbols = String::new();
-    for (i, &sym) in keysyms.iter().enumerate() {
-        codes += &format!("<K{i}> = {};\n", i + 9);
-        symbols += &match sym {
-            0x61..=0x7a => format!("key <K{i}> {{ [ {sym:#x}, {:#x} ] }};\n", sym - 0x20),
-            _ => format!("key <K{i}> {{ [ {sym:#x} ] }};\n"),
-        };
+    let typing = typing();
+    let keys = ROWS.iter().flat_map(|&(_, alone, shifted)| alone.chars().zip(shifted.chars()));
+    for (i, (&code, (alone, shifted))) in typing.iter().zip(keys).enumerate() {
+        let spare = |level: usize| extra.get(level * typing.len() + i).map_or("NoSymbol".into(), |sym| format!("{sym:#x}"));
+        codes += &format!("<K{code}> = {};\n", code + 8);
+        symbols += &format!("key <K{code}> {{ type = \"LINKSY\", [ {:#x}, {:#x}, {}, {} ] }};\n", alone as u32, shifted as u32, spare(0), spare(1));
+    }
+    for &(sym, code) in &NAMED {
+        codes += &format!("<K{code}> = {};\n", code + 8);
+        symbols += &format!("key <K{code}> {{ [ {sym:#x} ] }};\n");
         if let Some((_, name)) = modifier(sym) {
-            symbols += &format!("modifier_map {name} {{ <K{i}> }};\n");
+            symbols += &format!("modifier_map {name} {{ <K{code}> }};\n");
         }
     }
+    let levels = "type \"LINKSY\" { modifiers = Shift+Mod5; map[Shift] = Level2; map[Mod5] = Level3; map[Shift+Mod5] = Level4; level_name[Level1] = \"Base\"; level_name[Level2] = \"Shift\"; level_name[Level3] = \"AltGr\"; level_name[Level4] = \"Shift AltGr\"; };";
     format!(
-        "xkb_keymap {{\nxkb_keycodes \"linksy\" {{\nminimum = 8;\nmaximum = {};\n{codes}}};\nxkb_types \"linksy\" {{ include \"complete\" }};\nxkb_compatibility \"linksy\" {{ include \"complete\" }};\nxkb_symbols \"linksy\" {{\n{symbols}}};\n}};\n",
-        keysyms.len() + 8
+        "xkb_keymap {{\nxkb_keycodes \"linksy\" {{\nminimum = 8;\nmaximum = 255;\n{codes}}};\nxkb_types \"linksy\" {{\ninclude \"complete\"\n{levels}\n}};\nxkb_compatibility \"linksy\" {{ include \"complete\" }};\nxkb_symbols \"linksy\" {{\n{symbols}}};\n}};\n"
     )
 }
 
+/// What the virtual keyboard is sent.
+#[derive(Debug, PartialEq)]
+enum Sent {
+    /// The keymap again: `extra` changed.
+    Keymap,
+    Modifiers(u32),
+    Key(u32, bool),
+}
+
+#[derive(Default)]
 struct Keys {
-    /// The keymap's keysyms: evdev code `i + 1` types `keysyms[i]`.
-    keysyms: Vec<u32>,
-    /// Codes down: released when the session ends.
-    held: HashSet<u32>,
+    /// What a US keyboard doesn't type, in the order it came: `extra[i]` is on the key
+    /// `typing()[i % 47]`, on its third level, and on its fourth from 47 up.
+    extra: Vec<u32>,
+    /// The place the next one takes once every place is taken.
+    next: usize,
+    /// Codes down, each with the modifier it holds: released when the session ends.
+    held: HashMap<u32, u32>,
+    /// The modifiers the compositor was last told.
+    told: u32,
+}
+
+impl Keys {
+    /// Where a keysym is: its key's code, and its level on a key that types.
+    fn find(&self, keysym: u32) -> Option<(u32, Option<usize>)> {
+        if let Some(&(_, code)) = NAMED.iter().find(|&&(sym, _)| sym == keysym) {
+            return Some((code, None));
+        }
+        let typing = typing();
+        let ascii = char::from_u32(keysym).filter(char::is_ascii_graphic);
+        let row = |c: char| ROWS.iter().find_map(|&(first, alone, shifted)| alone.find(c).map(|i| (first + i as u32, Some(0))).or_else(|| shifted.find(c).map(|i| (first + i as u32, Some(1)))));
+        ascii.and_then(row).or_else(|| self.extra.iter().position(|&sym| sym == keysym).map(|i| (typing[i % typing.len()], Some(2 + i / typing.len()))))
+    }
+
+    /// A place on the spare levels for a keysym that has none: a free one, else the one
+    /// taken longest ago whose key isn't down.
+    fn place(&mut self, keysym: u32) -> Option<()> {
+        let typing = typing();
+        let places = 2 * typing.len();
+        if self.extra.len() < places {
+            self.extra.push(keysym);
+            return Some(());
+        }
+        let i = (0..places).map(|n| (self.next + n) % places).find(|i| !self.held.contains_key(&typing[i % typing.len()]))?;
+        self.extra[i] = keysym;
+        self.next = (i + 1) % places;
+        Some(())
+    }
+
+    fn tell(&mut self, modifiers: u32, sends: &mut Vec<Sent>) {
+        if modifiers != self.told {
+            self.told = modifiers;
+            sends.push(Sent::Modifiers(modifiers));
+        }
+    }
+
+    /// What to send for a keysym going down or up. A key that types is pressed with the
+    /// Shift and AltGr its level needs, whatever is held, and they go back when a key is let go.
+    fn key(&mut self, keysym: u32, pressed: bool) -> Vec<Sent> {
+        // Meta is on Alt's key, and Shift+Tab's own keysym on Tab's
+        let keysym = match keysym {
+            0xffe7 => 0xffe9,
+            0xffe8 => 0xffea,
+            0xfe20 => 0xff09,
+            other => other,
+        };
+        let mut sends = Vec::new();
+        if pressed && self.find(keysym).is_none() && self.place(keysym).is_some() {
+            sends.push(Sent::Keymap);
+            // A compositor may start a new keymap with no modifier down
+            self.told = u32::MAX;
+        }
+        let Some((code, level)) = self.find(keysym) else { return sends };
+        let down = |held: &HashMap<u32, u32>| held.values().fold(0, |all, bit| all | bit);
+        if pressed {
+            let held = down(&self.held);
+            let modifiers = match level {
+                None => held,
+                // A lowercase letter with Shift held is the capital, as on any keyboard
+                Some(0) if (0x61..=0x7a).contains(&keysym) => held & !ALTGR,
+                Some(level) => held & !(SHIFT | ALTGR) | if level % 2 == 1 { SHIFT } else { 0 } | if level >= 2 { ALTGR } else { 0 },
+            };
+            self.tell(modifiers, &mut sends);
+            sends.push(Sent::Key(code, true));
+            self.held.insert(code, modifier(keysym).map_or(0, |(bit, _)| bit));
+        } else {
+            sends.push(Sent::Key(code, false));
+            self.held.remove(&code);
+        }
+        if !pressed || modifier(keysym).is_some() {
+            self.tell(down(&self.held), &mut sends);
+        }
+        sends
+    }
 }
 
 /// The viewer's pointer and keyboard, on this desktop.
@@ -193,8 +300,8 @@ impl Desktop {
             None => pointers.create_virtual_pointer(Some(&seat), &qh, ()),
         };
         let keyboard = keyboards.create_virtual_keyboard(&seat, &qh, ());
-        let control = Control { conn, pointer, keyboard, keys: Mutex::new(Keys { keysyms: usual_keys(), held: HashSet::new() }), start: Instant::now() };
-        control.upload(&control.keys.lock().unwrap().keysyms)?;
+        let control = Control { conn, pointer, keyboard, keys: Mutex::new(Keys::default()), start: Instant::now() };
+        control.upload(&[])?;
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
         // Events (outputs changing, an error) are read on their own, so they never pile up
         std::thread::spawn(move || while queue.blocking_dispatch(&mut state).is_ok() {});
@@ -255,33 +362,19 @@ impl Control {
 
     fn key(&self, keysym: u32, pressed: bool) -> Result<(), String> {
         let mut keys = self.keys.lock().unwrap();
-        let code = match keys.keysyms.iter().position(|&s| s == keysym) {
-            Some(i) => i as u32 + 1,
-            None => {
-                if keys.keysyms.len() >= MAX_KEYS {
-                    // Full: back to the usual keys, nothing held across the change
-                    for code in std::mem::take(&mut keys.held) {
-                        self.keyboard.key(self.time(), code, 0);
-                    }
-                    keys.keysyms = usual_keys();
-                }
-                keys.keysyms.push(keysym);
-                self.upload(&keys.keysyms)?;
-                keys.keysyms.len() as u32
+        for send in keys.key(keysym, pressed) {
+            match send {
+                Sent::Keymap => self.upload(&keys.extra)?,
+                Sent::Modifiers(modifiers) => self.keyboard.modifiers(modifiers, 0, 0, 0),
+                Sent::Key(code, down) => self.keyboard.key(self.time(), code, down as u32),
             }
-        };
-        self.keyboard.key(self.time(), code, pressed as u32);
-        if pressed { keys.held.insert(code) } else { keys.held.remove(&code) };
-        if modifier(keysym).is_some() {
-            let mods = keys.held.iter().filter_map(|&c| modifier(keys.keysyms[c as usize - 1])).fold(0, |all, (bit, _)| all | bit);
-            self.keyboard.modifiers(mods, 0, 0, 0);
         }
         Ok(())
     }
 
-    /// Give the compositor the keymap for `keysyms`.
-    fn upload(&self, keysyms: &[u32]) -> Result<(), String> {
-        let text = keymap(keysyms);
+    /// Give the compositor the keymap, with `extra` on its spare levels.
+    fn upload(&self, extra: &[u32]) -> Result<(), String> {
+        let text = keymap(extra);
         // SAFETY: a new file of our own, owned by `file` from here
         let mut file = unsafe {
             let fd = libc::memfd_create(c"linksy-keymap".as_ptr(), libc::MFD_CLOEXEC);
@@ -299,10 +392,11 @@ impl Control {
     /// Release what's still down: a release that never came can't leave a key held here.
     pub fn release_keys(&self) {
         let mut keys = self.keys.lock().unwrap();
-        for code in std::mem::take(&mut keys.held) {
+        for (code, _) in std::mem::take(&mut keys.held) {
             self.keyboard.key(self.time(), code, 0);
         }
         self.keyboard.modifiers(0, 0, 0, 0);
+        keys.told = 0;
         let _ = self.conn.flush();
     }
 }
@@ -351,6 +445,8 @@ delegate_noop!(State: ZwpVirtualKeyboardV1);
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::{CString, c_char, c_int, c_void};
+
     use super::*;
 
     fn place(name: &str, position: (i32, i32), logical: (i32, i32), mode: (i32, i32)) -> Place {
@@ -378,14 +474,200 @@ mod tests {
     }
 
     #[test]
-    fn keymap_has_a_key_for_each() {
-        let map = keymap(&[0x61, 0xf1, 0x10020ac, 0xffe1]);
-        assert!(map.contains("maximum = 12;"));
-        assert!(map.contains("<K0> = 9;") && map.contains("<K3> = 12;"));
-        assert!(map.contains("key <K0> { [ 0x61, 0x41 ] };"));
-        assert!(map.contains("key <K2> { [ 0x10020ac ] };"));
-        assert!(map.contains("modifier_map Shift { <K3> };"));
-        assert!(usual_keys().len() < MAX_KEYS);
+    fn keymap_is_a_us_keyboard() {
+        let map = keymap(&[0xf1, 0x10020ac]);
+        assert!(map.contains("<K31> = 39;") && map.contains("<K63> = 71;"));
+        assert!(map.contains("key <K31> { type = \"LINKSY\", [ 0x73, 0x53, NoSymbol, NoSymbol ] };"));
+        assert!(map.contains("key <K2> { type = \"LINKSY\", [ 0x31, 0x21, 0xf1, NoSymbol ] };"));
+        assert!(map.contains("key <K3> { type = \"LINKSY\", [ 0x32, 0x40, 0x10020ac, NoSymbol ] };"));
+        assert!(map.contains("key <K63> { [ 0xffc2 ] };"));
+        assert!(map.contains("modifier_map Shift { <K42> };"));
+        // No two keys on one code
+        let mut codes: Vec<u32> = typing().into_iter().chain(NAMED.iter().map(|&(_, code)| code)).collect();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), typing().len() + NAMED.len());
+    }
+
+    fn typed(keys: &mut Keys, text: &str) -> Vec<Sent> {
+        text.chars().map(crate::portal::keysym).flat_map(|keysym| [keys.key(keysym, true), keys.key(keysym, false)]).flatten().collect()
+    }
+
+    #[test]
+    fn types_on_the_keys_a_us_keyboard_has() {
+        use Sent::*;
+        let mut keys = Keys::default();
+        // linksy-desktop#126: s was on the code of no key, and F5 on the power key's
+        assert_eq!(typed(&mut keys, "s"), [Key(31, true), Key(31, false)]);
+        assert_eq!(keys.key(0xffc2, true), [Key(63, true)]);
+        assert_eq!(keys.key(0xffc2, false), [Key(63, false)]);
+        assert_eq!(typed(&mut keys, "S?"), [Modifiers(SHIFT), Key(31, true), Key(31, false), Modifiers(0), Modifiers(SHIFT), Key(53, true), Key(53, false), Modifiers(0)]);
+        // What a US keyboard doesn't type: a spare level, the same one next time
+        assert_eq!(typed(&mut keys, "ñ"), [Keymap, Modifiers(ALTGR), Key(2, true), Key(2, false), Modifiers(0)]);
+        assert_eq!(typed(&mut keys, "¿ñ")[..4], [Keymap, Modifiers(ALTGR), Key(3, true), Key(3, false)]);
+        assert_eq!(typed(&mut keys, "ñ"), [Modifiers(ALTGR), Key(2, true), Key(2, false), Modifiers(0)]);
+    }
+
+    #[test]
+    fn held_modifiers_stay_but_for_the_level() {
+        use Sent::*;
+        let mut keys = Keys::default();
+        assert_eq!(keys.key(0xffe3, true), [Key(29, true), Modifiers(4)]);
+        assert_eq!(typed(&mut keys, "c"), [Key(46, true), Key(46, false)]);
+        assert_eq!(typed(&mut keys, "C"), [Modifiers(4 | SHIFT), Key(46, true), Key(46, false), Modifiers(4)]);
+        assert_eq!(keys.key(0xffe3, false), [Key(29, false), Modifiers(0)]);
+        // Shift held: a letter is its capital, Tab goes back, and a 7 stays a 7
+        assert_eq!(keys.key(0xffe1, true), [Key(42, true), Modifiers(SHIFT)]);
+        assert_eq!(typed(&mut keys, "a"), [Key(30, true), Key(30, false)]);
+        assert_eq!(keys.key(0xfe20, true), [Key(15, true)]);
+        assert_eq!(keys.key(0xfe20, false), [Key(15, false)]);
+        assert_eq!(typed(&mut keys, "7"), [Modifiers(0), Key(8, true), Key(8, false), Modifiers(SHIFT)]);
+        // The capital let go after Shift, as its small letter: the same key
+        assert_eq!(keys.key(0x41, true), [Key(30, true)]);
+        assert_eq!(keys.key(0xffe1, false), [Key(42, false), Modifiers(0)]);
+        assert_eq!(keys.key(0x61, false), [Key(30, false)]);
+        assert!(keys.held.is_empty());
+        // Let go without a press, and of what has no key: nothing new
+        assert_eq!(keys.key(0x1000444, false), []);
+    }
+
+    #[test]
+    fn spare_levels_are_taken_again_when_all_are() {
+        let mut keys = Keys::default();
+        let places = 2 * typing().len();
+        let cyrillic: String = (0x400..0x400 + places as u32).filter_map(char::from_u32).collect();
+        typed(&mut keys, &cyrillic);
+        assert_eq!(keys.extra.len(), places);
+        // The first one's key is held: its place isn't taken
+        keys.key(0x1000400, true);
+        typed(&mut keys, "αβγ");
+        assert_eq!(keys.extra.len(), places);
+        assert_eq!(keys.find(0x1000400), Some((2, Some(2))));
+        assert_eq!(keys.find(0x1000401), None);
+        assert_eq!(keys.find(0x10003b3), Some((5, Some(2))));
+    }
+
+    /// libxkbcommon, which compositors and apps read a keymap with. It's opened as they
+    /// open it, when it's here: nothing links it.
+    struct Xkb {
+        context: *mut c_void,
+        keymap_new_from_string: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, c_int) -> *mut c_void,
+        keymap_new_from_names: unsafe extern "C" fn(*mut c_void, *const [*const c_char; 5], c_int) -> *mut c_void,
+        state_new: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+        state_update_mask: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32, u32, u32) -> c_int,
+        state_key_get_one_sym: unsafe extern "C" fn(*mut c_void, u32) -> u32,
+        keysym_to_utf32: unsafe extern "C" fn(u32) -> u32,
+    }
+
+    impl Xkb {
+        #[allow(clippy::missing_transmute_annotations)]
+        fn open() -> Option<Xkb> {
+            // SAFETY: each function is given the type xkbcommon.h declares it with
+            unsafe {
+                let lib = libc::dlopen(c"libxkbcommon.so.0".as_ptr(), libc::RTLD_NOW);
+                if lib.is_null() {
+                    return None;
+                }
+                macro_rules! function {
+                    ($name:literal) => {
+                        std::mem::transmute::<*mut c_void, _>(libc::dlsym(lib, $name.as_ptr()))
+                    };
+                }
+                let context_new: unsafe extern "C" fn(c_int) -> *mut c_void = function!(c"xkb_context_new");
+                Some(Xkb {
+                    context: context_new(0),
+                    keymap_new_from_string: function!(c"xkb_keymap_new_from_string"),
+                    keymap_new_from_names: function!(c"xkb_keymap_new_from_names"),
+                    state_new: function!(c"xkb_state_new"),
+                    state_update_mask: function!(c"xkb_state_update_mask"),
+                    state_key_get_one_sym: function!(c"xkb_state_key_get_one_sym"),
+                    keysym_to_utf32: function!(c"xkb_keysym_to_utf32"),
+                })
+            }
+        }
+
+        /// A keyboard with this keymap and nothing held.
+        fn keyboard(&self, keymap: &str) -> *mut c_void {
+            let text = CString::new(keymap).unwrap();
+            // SAFETY: a string that ends, read as XKB text (format 1)
+            let state = unsafe { (self.state_new)((self.keymap_new_from_string)(self.context, text.as_ptr(), 1, 0)) };
+            assert!(!state.is_null(), "libxkbcommon can't read the keymap");
+            state
+        }
+
+        /// A real keyboard with this layout, when the layouts are installed here.
+        fn layout(&self, layout: &str) -> Option<*mut c_void> {
+            let layout = CString::new(layout).unwrap();
+            let names = [c"evdev".as_ptr(), c"pc105".as_ptr(), layout.as_ptr(), c"".as_ptr(), c"".as_ptr()];
+            // SAFETY: the five strings of xkb_rule_names, all ending
+            let state = unsafe { (self.state_new)((self.keymap_new_from_names)(self.context, &names, 0)) };
+            (!state.is_null()).then_some(state)
+        }
+
+        /// The keysym of the key with this evdev code, with what the keyboard holds.
+        fn keysym(&self, keyboard: *mut c_void, code: u32) -> u32 {
+            // SAFETY: a keyboard of ours
+            unsafe { (self.state_key_get_one_sym)(keyboard, code + 8) }
+        }
+
+        fn types(&self, keysym: u32) -> Option<char> {
+            // SAFETY: takes any number
+            char::from_u32(unsafe { (self.keysym_to_utf32)(keysym) }).filter(|&c| c != '\0')
+        }
+    }
+
+    /// What an app that reads the keymap and the modifiers gets when `text` is typed.
+    fn arrives(xkb: &Xkb, keys: &mut Keys, text: &str) -> String {
+        let mut keyboard = xkb.keyboard(&keymap(&keys.extra));
+        let mut out = String::new();
+        for c in text.chars() {
+            for pressed in [true, false] {
+                for send in keys.key(crate::portal::keysym(c), pressed) {
+                    match send {
+                        Sent::Keymap => keyboard = xkb.keyboard(&keymap(&keys.extra)),
+                        // SAFETY: a keyboard of ours
+                        Sent::Modifiers(modifiers) => drop(unsafe { (xkb.state_update_mask)(keyboard, modifiers, 0, 0, 0, 0, 0) }),
+                        Sent::Key(code, true) => out.extend(xkb.types(xkb.keysym(keyboard, code))),
+                        Sent::Key(_, false) => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn what_is_typed_arrives() {
+        let Some(xkb) = Xkb::open() else { return eprintln!("skipped: no libxkbcommon here") };
+        let mut keys = Keys::default();
+        // linksy-desktop#126, and what Spanish adds
+        let text = "prueba sabrosa sol sapo si esta asi camion cancion áéíóúñ ÁÉÍÓÚÑ ¿¡";
+        assert_eq!(arrives(&xkb, &mut keys, text), text);
+        let ascii: String = (' '..='~').collect();
+        assert_eq!(arrives(&xkb, &mut keys, &ascii), ascii);
+        // More than the spare levels hold at once
+        let many: String = ('а'..='я').chain('Α'..='Ω').chain('α'..='ω').chain('À'..='ÿ').collect();
+        assert!(many.chars().count() > 2 * typing().len());
+        assert_eq!(arrives(&xkb, &mut keys, &many), many);
+        assert_eq!(arrives(&xkb, &mut keys, "€ 日本語 😀 ñ"), "€ 日本語 😀 ñ");
+    }
+
+    #[test]
+    fn each_key_is_that_key_on_a_real_keyboard() {
+        let Some(xkb) = Xkb::open() else { return eprintln!("skipped: no libxkbcommon here") };
+        for layout in ["us", "es", "latam"] {
+            let Some(real) = xkb.layout(layout) else { return eprintln!("skipped: no {layout} layout here") };
+            // A key that types here types there, or is a dead key: never a modifier or a media key
+            for code in typing().into_iter().chain([57]) {
+                let there = xkb.keysym(real, code);
+                assert!(xkb.types(there).is_some() || (0xfe50..=0xfe93).contains(&there), "{layout}: key {code} is {there:#x}");
+            }
+            for &(keysym, code) in NAMED.iter().filter(|&&(_, code)| code != 57) {
+                let there = xkb.keysym(real, code);
+                // Right Alt is AltGr on es and latam: a modifier still
+                assert!(there == keysym || modifier(there).is_some() && modifier(keysym).is_some(), "{layout}: key {code} is {there:#x}, not {keysym:#x}");
+            }
+        }
     }
 }
 
@@ -394,6 +676,19 @@ mod tests {
 #[cfg(test)]
 mod compositor_tests {
     use super::*;
+
+    /// Types LINKSY_TEST_TEXT into the window in front, to read there (`wev -f wl_keyboard`,
+    /// a browser's text box).
+    #[test]
+    #[ignore = "needs Sway or another wlroots compositor"]
+    fn types_a_text() {
+        let text = std::env::var("LINKSY_TEST_TEXT").unwrap();
+        let control = desktop().expect("no virtual input here").control(&Want::default()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        control.apply(&ControlMsg::Text { text }).unwrap();
+        control.release_keys();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
 
     #[test]
     #[ignore = "needs Sway or another wlroots compositor"]
