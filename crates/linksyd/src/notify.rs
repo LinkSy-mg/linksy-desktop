@@ -412,13 +412,22 @@ impl MarkupCache {
 /// that does).
 fn body_markup() -> bool {
     static CACHE: MarkupCache = MarkupCache(Mutex::new(None));
-    CACHE.get(Instant::now(), || match notify_rust::get_capabilities() {
-        Ok(caps) => Some(caps),
-        Err(e) => {
+    CACHE.get(Instant::now(), capabilities)
+}
+
+/// What the notification server says it supports, asked from a thread of its own. notify-rust
+/// blocks on a runtime to ask, and in packages (zbus gets its tokio feature there, through
+/// linksy-screen) that panics on a thread already inside one: a caller on a thread that runs
+/// async tasks stopped the service (linksy-releases#15).
+fn capabilities() -> Option<Vec<String>> {
+    match std::thread::scope(|s| s.spawn(notify_rust::get_capabilities).join()) {
+        Ok(Ok(caps)) => Some(caps),
+        Ok(Err(e)) => {
             debug!("could not ask the notification server what it supports: {e}");
             None
         }
-    })
+        Err(_) => None,
+    }
 }
 
 /// How long a notification's buttons are listened for. `wait_for_action` blocks a thread and
@@ -676,6 +685,15 @@ mod tests {
         assert!(!cache.get(t + MARKUP_TTL + Duration::from_secs(1), || Some(vec!["body".into()])));
         assert!(!cache.get(t + MARKUP_TTL + Duration::from_secs(2), || panic!("asked again")));
         assert!(cache.get(t + MARKUP_TTL * 3, || Some(vec!["body-markup".into()])));
+    }
+
+    /// linksy-releases#15: a ping was fitted on the thread that runs the service's tasks.
+    #[test]
+    fn the_server_can_be_asked_from_a_thread_that_runs_tasks() {
+        // As in packages, where blocking on zbus is blocking on tokio: that is what panicked
+        assert!(zbus::block_on(async { tokio::runtime::Handle::try_current().is_ok() }), "zbus is built without its tokio feature");
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        rt.block_on(rt.spawn(async { capabilities() })).expect("asking the notification server panicked");
     }
 
     #[test]
