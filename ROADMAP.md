@@ -6,7 +6,7 @@ both sides can work in parallel. Protocol details go into `docs/protocol.md` §4
 
 Effort: **S** = a day or two, **M** = a few days, **L** = a week or more.
 
-Linksy for Linux is at **0.20.0** and Linksy for Android at **0.3.13** (2026-12-24). They have their
+Linksy for Linux is at **0.20.1** and Linksy for Android at **0.3.13** (2026-12-24). They have their
 own version numbers, and this roadmap has none: a feature ships when it is ready, not with a
 number. It says what is **Done**, what is **Now**, **Next** and **Later**. Which side has which
 feature, feature by feature, is `docs/protocol.md` §2.
@@ -48,8 +48,9 @@ feature, feature by feature, is `docs/protocol.md` §2.
 | Gauges on the deck: the computer's CPU, memory, disk, battery and more as tiles | 0.18.0 | 0.3.12 |
 | A security pass: pairing answered only while Add a Device is open, limits on what a phone can ask of the computer, texts kept off the relay | 0.19.0, 0.19.1 | 0.3.13 |
 | A phone's own texts in the Inbox, with their one-time codes | 0.19.1, 0.20.0 | 0.3.13 (the "sms" build) |
-| **Notifications at once**: the link between a phone and its computer stays open, and a notification is sent again instead of lost | 0.20.0 | to do (it already keeps the link) |
-| **Sync Clipboard**: text copied on the computer is ready to paste on the phone | 0.20.0 | to do (it takes the text today) |
+| **Notifications at once**: the link between a phone and its computer stays open, and a notification is sent again instead of lost | 0.20.0 | written for 0.3.14 (0.3.13 already keeps the link) |
+| **Sync Clipboard**: text copied on the computer is ready to paste on the phone | 0.20.0 | written for 0.3.14 (0.3.13 takes the text) |
+| The phone's webcam on Linux Mint 22, Ubuntu 24.04 and other systems with a GStreamer before 1.26 | 0.20.1 | nothing to do |
 | **Snap to Computer**, **Copy to Computer**, a USB button (Connect by USB Cable), and the phone's half of the Connection Doctor | | 0.3.5 |
 | Transfers cut by a network change carry on for up to 2 minutes, and a change that takes nothing away no longer drops links | | 0.3.6 |
 | Remote Input: key rows, a Browser tab, middle click, a scroll strip, swipe typing and Write; a Remote page in the deck, a grid setting; the deck and phone fit tablets and landscape | | 0.3.6 to 0.3.11 |
