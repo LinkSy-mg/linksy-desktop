@@ -27,6 +27,7 @@ Usage:
   linksy send <device> <files…>      send files or folders
   linksy notify <device> <title> [body]
   linksy clip <device> [text]        share text to its clipboard (default: stdin)
+  linksy clip-sync <device> [on|off] keep this clipboard and its own in sync, or not
   linksy open <device> <url>         open a web link in its browser
   linksy ring <device> [--stop]      make it ring so you can find it
   linksy locate <phone>              ask a phone where it is (it can say no)
@@ -357,6 +358,17 @@ async fn run(c: &Client, cmd: &str, rest: &[String]) -> Result<(), String> {
                 Ok(Some(why)) => return Err(why),
                 _ => println!("Asked {phone}."),
             }
+        }
+        ("clip-sync", [device]) => {
+            let info = c.clipboard_sync(device.clone()).await.map_err(err)?;
+            println!("Sync Clipboard with {device}: {}", on_off(info.on));
+            if !info.watches {
+                println!("This desktop doesn't let Linksy see what you copy: only what {device} sends is in sync.");
+            }
+        }
+        ("clip-sync", [device, how]) if how == "on" || how == "off" => {
+            c.set_clipboard_sync(device.clone(), how == "on").await.map_err(err)?;
+            println!("Sync Clipboard with {device}: {how}.");
         }
         ("forward", [what, app]) if what == "mute" || what == "unmute" => {
             c.mute_computer_app(app.clone(), what == "mute").await.map_err(err)?;
