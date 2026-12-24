@@ -131,6 +131,8 @@ const AWAY_REST: Duration = Duration::from_secs(120);
 /// A link that doesn't acknowledge a message this long after a network change is gone.
 /// Phones in Wi-Fi power saving answer in well under a second.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long what must arrive waits for the other device to have it, on the network.
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(2);
 /// A device whose link is kept and that doesn't answer is dialed less and less often, up to
 /// this far apart, and this many times in all (about eighteen minutes).
 const REDIAL_MAX: Duration = Duration::from_secs(300);
@@ -1156,7 +1158,7 @@ impl Node {
     /// texts are cut to what a notification holds.
     pub async fn send_computer_notification(&self, to: &Fingerprint, key: &str, app: &str, title: &str, body: &str, at_ms: u64) -> Result<()> {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
-        self.send_message(to, &Message::ComputerNotification { key: cut(key, 80), app: cut(app, 80), title: cut(title, 200), body: cut(body, 1000), at_ms }).await
+        self.deliver(to, &Message::ComputerNotification { key: cut(key, 80), app: cut(app, 80), title: cut(title, 200), body: cut(body, 1000), at_ms }, true).await
     }
 
     /// Share clipboard text with a connected device.
@@ -1167,7 +1169,7 @@ impl Node {
         if text.len() > MAX_CLIPBOARD {
             return Err(invalid("clipboard text is too large, send it as a file instead"));
         }
-        self.send_message(to, &Message::Clipboard { text: text.into() }).await
+        self.deliver(to, &Message::Clipboard { text: text.into() }, true).await
     }
 
     /// Ask a connected device to open a web link in its browser.
@@ -1214,13 +1216,13 @@ impl Node {
         if notification.picture.as_ref().is_some_and(|p| p.len() > MAX_ICON) {
             notification.picture = None;
         }
-        self.send_message(to, &Message::NotificationPosted(Box::new(notification))).await
+        self.deliver(to, &Message::NotificationPosted(Box::new(notification)), true).await
     }
 
     /// The mirrored notification `key` is gone here, but its conversation can still be
     /// answered through `notification_reply`.
     pub async fn remove_notification_reply_kept(&self, to: &Fingerprint, key: &str) -> Result<()> {
-        self.send_message(to, &Message::NotificationRemoved { key: key.into(), reply_kept: true }).await
+        self.deliver(to, &Message::NotificationRemoved { key: key.into(), reply_kept: true }, true).await
     }
 
     /// Ask a phone for a conversation's messages older than `before_ms` (§4.5).
@@ -1305,7 +1307,7 @@ impl Node {
 
     /// The mirrored notification `key` is gone here.
     pub async fn remove_notification(&self, to: &Fingerprint, key: &str) -> Result<()> {
-        self.send_message(to, &Message::NotificationRemoved { key: key.into(), reply_kept: false }).await
+        self.deliver(to, &Message::NotificationRemoved { key: key.into(), reply_kept: false }, true).await
     }
 
     /// Reply to a notification `from` mirrored here.
@@ -1316,17 +1318,17 @@ impl Node {
         if text.len() > MAX_CLIPBOARD {
             return Err(invalid("the reply is too long"));
         }
-        self.send_message(from, &Message::NotificationReply { key: key.into(), text: text.into() }).await
+        self.deliver(from, &Message::NotificationReply { key: key.into(), text: text.into() }, false).await
     }
 
     /// Press a button of a notification `from` mirrored here.
     pub async fn notification_action(&self, from: &Fingerprint, key: &str, action: &str) -> Result<()> {
-        self.send_message(from, &Message::NotificationAction { key: key.into(), action: action.into() }).await
+        self.deliver(from, &Message::NotificationAction { key: key.into(), action: action.into() }, false).await
     }
 
     /// Dismiss, at the source, a notification `from` mirrored here.
     pub async fn dismiss_notification(&self, from: &Fingerprint, key: &str) -> Result<()> {
-        self.send_message(from, &Message::NotificationDismiss { key: key.into() }).await
+        self.deliver(from, &Message::NotificationDismiss { key: key.into() }, true).await
     }
 
     /// Send this device's media players (the whole set; bump `seq` each time).
@@ -1881,6 +1883,58 @@ impl Node {
         s.finish()?;
         activity.touch();
         Ok(())
+    }
+
+    /// [`Node::send_message`] for what must not get lost: done only once the other device
+    /// has the message. A link can be gone with neither side knowing (a phone or a laptop
+    /// back from sleep, whose clock stood still meanwhile), and what is written to it goes
+    /// nowhere. Such a link is closed and the device dialed again. `again`: the message is
+    /// then sent once more; without it the link is checked first and the message goes out
+    /// once at most, for what must not arrive twice (a reply to a person).
+    async fn deliver(&self, to: &Fingerprint, msg: &Message, again: bool) -> Result<()> {
+        let mut tries = if again { 2 } else { 1 };
+        loop {
+            let (mut conn, mut activity) = self.ensure_connection(to).await?;
+            let away = link_of(conn.remote_address()) == Link::Away;
+            if !again && !away && !alive(&conn).await {
+                debug!("link to {} is gone; dialing again", to.short());
+                conn.close(0u32.into(), b"gone");
+                (conn, activity) = self.ensure_connection(to).await?;
+            }
+            let heard = conn.stats().udp_rx.datagrams;
+            let sent = async {
+                let mut s = conn.open_uni().await?;
+                write_msg(&mut s, msg).await?;
+                s.finish()?;
+                s.stopped().await.map_err(|_| Error::Unreachable)?;
+                Ok::<_, Error>(())
+            };
+            tokio::pin!(sent);
+            // Through the relay an answer can take seconds, and that link is iroh's to mend.
+            let wait = if away { DELIVERY_TIMEOUT * 5 } else { DELIVERY_TIMEOUT };
+            let mut outcome = tokio::time::timeout(wait, &mut sent).await;
+            // It answers, only late (a transfer fills the link): the link is left alone.
+            if outcome.is_err() && conn.stats().udp_rx.datagrams != heard {
+                outcome = tokio::time::timeout(wait * 4, &mut sent).await;
+                if outcome.is_err() {
+                    return Err(Error::Timeout);
+                }
+            }
+            let failed = match outcome {
+                Ok(Ok(())) => {
+                    activity.touch();
+                    return Ok(());
+                }
+                Ok(Err(e)) => e,
+                Err(_) => Error::Timeout,
+            };
+            tries -= 1;
+            if tries == 0 || away {
+                return Err(failed);
+            }
+            debug!("link to {} doesn't answer ({failed}); dialing again", to.short());
+            conn.close(0u32.into(), b"gone");
+        }
     }
 
     fn live(&self, id: &Fingerprint) -> Option<(quinn::Connection, Arc<Activity>)> {
@@ -3672,15 +3726,20 @@ impl Node {
 }
 
 /// Whether a connection still reaches the other side: it acknowledges a message that does
-/// nothing within [`PROBE_TIMEOUT`].
+/// nothing within [`PROBE_TIMEOUT`], or at least something came from it meanwhile (a link
+/// that a transfer fills answers late).
 async fn alive(conn: &quinn::Connection) -> bool {
+    let heard = conn.stats().udp_rx.datagrams;
     let probe = async {
         let mut send = conn.open_uni().await.ok()?;
         write_msg(&mut send, &Message::Ping).await.ok()?;
         send.finish().ok()?;
         send.stopped().await.ok()
     };
-    matches!(tokio::time::timeout(PROBE_TIMEOUT, probe).await, Ok(Some(_)))
+    match tokio::time::timeout(PROBE_TIMEOUT, probe).await {
+        Ok(answer) => answer.is_some(),
+        Err(_) => conn.close_reason().is_none() && conn.stats().udp_rx.datagrams != heard,
+    }
 }
 
 /// The first of two attempts to succeed, else the first one's error.

@@ -2734,3 +2734,49 @@ async fn the_app_can_keep_a_link_and_let_it_go() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(!linked(&a, &b));
 }
+
+/// A link can be gone with the sender not knowing (a phone back from sleep). What must
+/// arrive is then sent again on a new link, and a reply goes out once at most. Beta's
+/// runtime is frozen for a while to play the link that stopped answering.
+#[test]
+fn what_must_arrive_gets_through_a_link_that_stopped_answering() {
+    let runtime = |name| tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name(name).enable_all().build().unwrap();
+    let (ra, rb) = (runtime("alpha"), runtime("beta"));
+    let b = rb.block_on(async {
+        let b = dev("Beta").await;
+        auto_answer(&b.node, true);
+        b
+    });
+    let addr = b.node.local_addr().unwrap();
+    let mut on_b = b.node.subscribe();
+    ra.block_on(async {
+        let a = dev("Alpha").await;
+        auto_answer(&a.node, true);
+        b.node.open_pairing();
+        a.node.pair(addr).await.unwrap();
+        let idb = b.node.info().id;
+        let freeze = || {
+            rb.spawn(async { std::thread::sleep(Duration::from_secs(3)) });
+        };
+
+        freeze();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let started = std::time::Instant::now();
+        let note = RemoteNotification { key: "k1".into(), app: "chat".into(), app_name: "Chat".into(), title: "Mum".into(), body: "Dinner?".into(), ..Default::default() };
+        a.node.post_notification(&idb, note).await.expect("sent again on a new link");
+        assert!(started.elapsed() > Duration::from_secs(2) && started.elapsed() < Duration::from_secs(8), "took {:?}", started.elapsed());
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let posted = std::iter::from_fn(|| on_b.try_recv().ok()).filter(|e| matches!(e, Event::NotificationPosted { .. })).count();
+        assert!(posted >= 1, "the notification arrived");
+
+        freeze();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        a.node.reply_notification(&idb, "k1", "Yes").await.expect("sent on a new link");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let replies = std::iter::from_fn(|| on_b.try_recv().ok()).filter(|e| matches!(e, Event::NotificationReply { .. })).count();
+        assert_eq!(replies, 1, "a reply arrives once");
+        drop(a);
+    });
+    rb.shutdown_background();
+    ra.shutdown_background();
+}
