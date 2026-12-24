@@ -130,7 +130,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     FormCard.FormHeader { title: app.t("General"); maximumWidth: page.cardWidth }
                     FormCard.FormTextFieldDelegate {
@@ -186,7 +185,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     FormCard.FormHeader { title: app.t("Receiving"); maximumWidth: page.cardWidth }
                     FormCard.FormButtonDelegate {
@@ -222,7 +220,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.notifications !== null
                     FormCard.FormHeader { title: app.t("Phone Notifications"); maximumWidth: page.cardWidth }
@@ -246,7 +243,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     visible: (page.notifications?.muted ?? []).length > 0
                     FormCard.FormHeader { title: app.t("Muted"); maximumWidth: page.cardWidth }
                     Repeater {
@@ -271,7 +267,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     FormCard.FormHeader { title: app.t("Connection"); maximumWidth: page.cardWidth }
                     FormCard.FormSwitchDelegate {
@@ -313,7 +308,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     FormCard.FormHeader { title: app.t("Screen Sharing"); maximumWidth: page.cardWidth }
                     FormCard.FormButtonDelegate {
@@ -334,7 +328,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     FormCard.FormHeader { title: app.t("Terminal"); maximumWidth: page.cardWidth }
                     FormCard.FormTextDelegate {
                         text: app.t("Phones you allow (on their page) can open a shell on this computer after typing this code. It's checked here; the phone never keeps it.")
@@ -375,7 +368,6 @@ Kirigami.Page {
                     Layout.maximumWidth: page.cardWidth
                     Layout.leftMargin: Kirigami.Units.gridUnit
                     maximumWidth: page.cardWidth
-                    autoSeparators: true
                     Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.updates !== null
                     FormCard.FormHeader { title: app.t("Updates"); maximumWidth: page.cardWidth }
