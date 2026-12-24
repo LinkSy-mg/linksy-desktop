@@ -156,7 +156,7 @@ impl Sessions {
         while let Some(session) = incoming.recv().await {
             if session.kind == SessionKind::Handover {
                 #[cfg(target_os = "linux")]
-                self.handover_receive(session);
+                self.handover_receive(session, node.clone());
             } else if session.kind == SessionKind::Terminal {
                 #[cfg(target_os = "linux")]
                 if let Some(t) = crate::terminal::TERMINALS.get() {

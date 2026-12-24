@@ -67,6 +67,12 @@ else
     linksy-qt-release cargo build --release -p linksy-qt
   QT_BIN=target/qt-release/release/linksy-qt
 fi
+# A symbol versioned Qt_<x.y.z>_PRIVATE_API ties the program to that one Qt release: it
+# stops starting at the next Qt update. crates/linksy-qt/build.rs keeps them out.
+if command -v objdump >/dev/null && objdump -T "$QT_BIN" | grep -q PRIVATE_API; then
+  echo "linksy-qt uses Qt's private API, so it would only run with the Qt it was built against:"
+  objdump -T "$QT_BIN" | grep PRIVATE_API | sed 's/^/  /'; exit 1
+fi
 
 # .deb and .rpm share one system-wide layout, with the service as a global user unit. Three
 # packages, as Transmission splits its apps: linksy-common (service, helpers, tools, the

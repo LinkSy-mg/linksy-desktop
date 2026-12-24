@@ -4,13 +4,32 @@ Linksy for Linux. Each version's section becomes its release notes.
 
 ## Unreleased
 
+### Added
+- **The clipboard follows Handover.** When the hotkey hands your keyboard and mouse to the
+  other computer, what you copied here is put on its clipboard, and when you take them back,
+  what you copied there comes back. The text, one small file or an image; several or big
+  files are not sent unasked.
+
+### Changed
+- **The Qt app uses the whole window.** A device's page is as wide as the window on every tab,
+  the Inbox, Gallery and History fill the room under the tabs with one scrollbar each, the
+  divider in the Inbox can be dragged, and Preferences is cards with its sections in a sidebar
+  (#121, thanks @yurividal).
+
 ### Fixed
+- **The Qt app still opens after a Qt update.** Built against the distribution's own Qt (the
+  AUR package, a build from source), its window stopped opening at the next Qt update
+  ("Qt_6.12.0_PRIVATE_API not found"). It no longer depends on one exact Qt (#124, thanks
+  @yurividal).
+- **Controlling a phone in landscape.** In the Qt app the pointer was mapped onto the screen's
+  old shape after the phone turned, so clicks landed in the wrong place. The picture's size is
+  now followed while it plays (linksy-releases#14).
 - **One-time codes in texts.** Android hides a one-time code in the SMS app's own notification
   ("Restricted content"), so a phone that gives its texts showed that on the computer and had no
   code to copy. The text now pops up from the phone's own messages instead, with its code copied
   (and a Copy button), and the hidden notification is left out. From away without Allow
   Everything From Away, or when texting is off on the phone, the notification is shown as
-  before. Phones that don't give their texts are unchanged.
+  before. Phones that don't give their texts are unchanged (#119, thanks @yurividal).
 
 ## 0.19.1
 
