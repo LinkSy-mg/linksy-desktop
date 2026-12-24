@@ -68,7 +68,7 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Deck edited on the phone, saved to the computer; custom themes and commands | Building (0.14.0) | Editor done (0.3.5), saving and themes to do | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
 | Deck gauges: CPU, memory, disk, battery, temperature, network, uptime | Done (unreleased) | To do | `deck_stats`, tile kind `stat`, feature `deck_stats` (§4.28) |
 | Images/files on the clipboard | Done | Done | offer with `"clipboard":true` (§4.5) |
-| Automatic clipboard sync, computer → phone | Done (not on GNOME) | Done (phone asks) | `clipboard_watch` (§4.5) |
+| Clipboard sync: a switch per device on the computer | Done (unreleased); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). To do: follow the computer's switch, a tile | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
 | Phone as microphone | Done | Done | session `microphone`, raw PCM (§4.8) |
 | USB cable (no Wi-Fi, lower latency) | Done (cable v2, 0.11.0) | Works on some phones, not yet every one | Android Open Accessory + UDP bridge (§4.11); a Samsung A05 connects since phone 0.3.3 but lags (releases#8); the plan to make it work everywhere is in `ROADMAP.md` |
 | Camera controls from the computer | Done | Done | §4.8; docs/android-app.md §2.8 |
@@ -281,7 +281,7 @@ and close the other with reason `duplicate`.
   {"type":"battery","level":82,"charging":false} // sender's battery, percent 0–100
   {"type":"ring"}                               // ring loudly so the user finds you
   {"type":"ring_stop"}
-  {"type":"clipboard_watch","on":true}          // send me your clipboard text as it changes
+  {"type":"clipboard_watch","on":true}          // I want your clipboard text as it changes (§4.29)
   {"type":"picture","image":"<base64 JPEG or PNG, ≤ 128 KiB>"}  // the sender's own picture
   {"type":"camera_state","session":"<uuid>","state":{…}}        // §4.8, phone → computer
   // Phone notifications mirrored to the computer (phone → computer):
@@ -902,8 +902,9 @@ hide what a device can't do. A name is lowercase ASCII letters, digits and `_` o
 `volume` (shares its system volume and takes `volume_set`),
 `call_state`, `heartbeat`, `import`, `fs`, `input`, `screen`, `control` (can be
 controlled), `display`, `camera`, `watch`, `notifications` (mirrors its notifications),
-`sms`, `clipboard_file` (takes `"clipboard":true` offers), `clipboard_watch` (answers
-`clipboard_watch`), `microphone` (shares its microphone), `picture` (sends and shows
+`sms`, `clipboard_file` (takes `"clipboard":true` offers), `clipboard_watch` (hears its own
+clipboard change, so it can send it as it changes, §4.29), `clipboard_sync` (a computer with
+a Sync Clipboard switch per device, §4.29), `microphone` (shares its microphone), `picture` (sends and shows
 `picture`), `direct_host` (hosts direct links: a phone with Wi-Fi Direct, §4.17),
 `direct_join` (joins them: a computer whose NetworkManager has a Wi-Fi Direct device, or a
 phone), `direct_group` (hosts and joins Wi-Fi Direct groups by name and passphrase: phones,
@@ -923,7 +924,8 @@ on or off), call `Node::set_features`: connected devices get a `features` messag
 (at most 64 names of up to 64 bytes) and update at once, others see the new list at the
 next handshake. Older desktops ignore the message until they reconnect.
 A desktop announces all of them,
-except `clipboard_watch` where its desktop doesn't let apps watch the clipboard (GNOME).
+except `clipboard_watch` where its desktop doesn't let it hear the clipboard change (GNOME
+on Wayland without XWayland, or from the Flatpak there; §4.29).
 When a device sends no list (older versions), the desktop assumes everything except, for
 `os == "android"`, `sms`, `notifications`, `media_state`, `control`, `clipboard_file`,
 `clipboard_watch` and `microphone`.
@@ -2311,6 +2313,79 @@ computer → phone {"type":"deck_stats","stats":[
 - Core: `Node::deck_stats(to, stats)`, `Event::DeckStats`, `deck_layout::METRICS`.
   Desktop: `linksyd/src/stats.rs`.
 
+### 4.29 Clipboard sync: a switch on the computer (desktop, unreleased)
+
+A computer keeps its clipboard and a paired device's the same once its user turns on **Sync
+Clipboard** for that device (the device's page › Settings in both apps, or
+`linksy clip-sync <device> on`). It is off until then, per device, and kept on the computer.
+No new message: `clipboard` carries the text both ways and `clipboard_watch` says who wants
+it. A computer that has the switch announces `clipboard_sync`.
+
+```json
+computer → device {"type":"clipboard_watch","on":true}   // my switch is on for you: send me what you copy
+computer → device {"type":"clipboard","text":"…"}        // copied here just now
+device → computer {"type":"clipboard","text":"…"}        // copied there; lands without a notice while the switch is on
+device → computer {"type":"clipboard_watch","on":true}   // an ask: only answered while the switch is on
+```
+
+- **The switch decides.** `clipboard_watch` from a device used to start the sending. Now it
+  is only an ask: the computer sends its clipboard to a device whose switch is on, and to no
+  other. The first time a device asks while its switch is off, the computer shows one
+  notification, "{device} asks for what you copy", with a Turn On button, and never again
+  for that device until it is paired anew.
+- **Computer → device.** While the switch is on, the computer sends `clipboard` each time
+  the text on its clipboard changes, to the device when it is connected or seen on the same
+  network (sending is what connects; the relay is never dialed for a copy). A device that
+  connects or shows up gets what is on the clipboard then, unless it has it already. The
+  computer waits half a second after a device comes before it does that: a device with
+  something newer of its own sends it first, and is then not sent the older text. The same
+  text is not sent twice in a row, and what a device sent is not sent back to it.
+- **Never sent by itself:** what a password manager marked as secret (the
+  `x-kde-passwordManagerHint` type that KeePassXC, Bitwarden and Klipper set), copied files
+  and images, text over 256 KiB, and what Linksy itself put on the clipboard: another
+  device's text, a code from the phone's messages. A computer does not pass one device's
+  clipboard on to another. Send Clipboard still sends any of these when the user asks.
+- **The computer tells the device** what its switch says, with `clipboard_watch`: `on:true`
+  at every connection while it is on and when it is turned on, `on:false` once when it is
+  turned off (at the next connection, when the device isn't connected then). Before this,
+  no computer sent `clipboard_watch` to a phone.
+- **Device → computer.** `clipboard`, as always. While the switch is on, the computer puts
+  it on its clipboard with no notification, and its history keeps one clipboard entry for
+  the device current instead of adding one per copy. While it is off, nothing changes: it
+  is copied and said.
+- **Where the computer hears copies** without polling, announced as `clipboard_watch`
+  (§4.10): KDE Plasma, Hyprland, Sway, niri and any compositor with data-control; X11
+  sessions; GNOME on Wayland through XWayland, which shows X programs what is copied (the
+  packages; the Flatpak has no X socket there). Where it can't, `clipboard_watch` is left
+  out of `features`, the switch still makes arriving text quiet, and its text says that
+  what is copied on the computer goes with Send Clipboard. It listens only while a device
+  whose switch is on is connected or on the network.
+- **From away** (§4.13): the computer sends its clipboard over an away link only to a
+  device with Allow Everything From Away, the rule arriving text already follows.
+- **Between two computers** each has its own switch for the other, and sends what is
+  copied on it while its own is on.
+- **Phone to-do.** (1) Keep what each computer said with `clipboard_watch`
+  (`Event::ClipboardWatch { from, on }`, ignored today), per computer and across restarts;
+  it is said again at every connection. (2) While it is on for a computer, send the
+  phone's clipboard text to it as `clipboard` whenever Linksy can read it and it changed
+  since the last text sent to or received from that computer: when Linksy comes to the
+  front (what "Send what you copy" does for every computer: the computer's `on` should be
+  enough for that computer, without the setting), from "Copy to Computer" in the text
+  menu, and from a Quick Settings tile, to add, which is one tap from any app. Android lets
+  only the app in front and the keyboard read the clipboard, so there is no way with no tap
+  at all. Leave out a clip marked sensitive (`ClipDescription.EXTRA_IS_SENSITIVE`). (3) Put
+  a `clipboard` from such a computer on the phone's clipboard without a snack bar, as for a
+  computer whose clipboard the phone watches. (4) "Get its clipboard": to a computer that
+  announces `clipboard_sync` it is only an ask, so show what the computer said (1) and
+  where to turn it on rather than a switch of the phone's own; a computer without
+  `clipboard_sync` (older) behaves as before. Nothing new to announce.
+- Try it: `fake_phone --clip TEXT` sends a text, `--watch-clipboard` asks; it prints
+  `CLIPBOARD SYNC with <computer>: on` for the computer's `clipboard_watch` and
+  `CLIPBOARD from <computer>: …` for each text.
+- Core: unchanged (`watch_clipboard`, `send_clipboard`, `Event::ClipboardWatch`). Desktop:
+  `linksyd/src/clipboard.rs` and `clipboard/x11.rs`; the switches are in
+  `<data dir>/clipboard.json`.
+
 ## 5. Core API the app would call (`linksy_core::Node`)
 
 ```text
@@ -2322,7 +2397,7 @@ node.send_files(id, paths) -> transfer_id   node.cancel(transfer_id)
 node.import_files(id, paths) -> transfer_id // photo auto-import (offer with "import")
 node.send_clipboard(id, text)               node.notify(id, title, body)
 node.send_clipboard_file(id, path) -> transfer_id   // Event::ClipboardFile { from, path } on the receiver
-node.watch_clipboard(id, on)                // Event::ClipboardWatch { from, on } on the receiver
+node.watch_clipboard(id, on)                // Event::ClipboardWatch { from, on } on the receiver (§4.29)
 node.send_picture(id, base64)               // Event::Picture { from, image } on the receiver
 node.send_camera_state(id, session, json)   // Event::CameraState { from, session, state }
 node.connect(addr)                          // USB: dial the computer through the bridge (§4.11)
@@ -2436,6 +2511,11 @@ Earlier notes, still valid:
       connectivity change (Wi-Fi joined, left, changed), which is what dials the kept
       links again at once. A phone on an older core already keeps the link (the computer
       asks for it in its `welcome`), it only lacks the resend and the dial by itself.
+- [ ] **Clipboard sync (§4.29).** Follow the computer's switch: keep what it said with
+      `clipboard_watch`, send the phone's clipboard to it while it is on (when Linksy comes
+      to the front, from the text menu, from a Quick Settings tile) and take its text
+      without a snack bar. To a computer that announces `clipboard_sync`, "Get its
+      clipboard" is only an ask.
 - [ ] **Direct links phone to phone (§4.17 "Phone to phone").** Announce `direct_group` next
       to `direct_host` and `direct_join` (Android 10+). Host on `DirectWanted { group: Some(g) }`:
       `createGroup` with the Builder (name, passphrase, 5 GHz), then `invite` with the group
@@ -2923,3 +3003,13 @@ robust against any encoder (GPU ones may slice too):
   is dialed again when it ends; notifications and clipboard text wait for the other side to
   have them and are sent once more over a link that went quiet. Phone to-do in §7: keep and
   resend what a computer didn't take, and call `network_changed()` on connectivity changes.
+- **2026-12-24** — **Clipboard sync** (§4.29), desktop, unreleased, no new message: a Sync
+  Clipboard switch per device on the computer, off until turned on. While it is on the
+  computer sends `clipboard` as its text changes (never what a password manager marked
+  secret, files or images) and takes the device's `clipboard` without a notification. A
+  device's `clipboard_watch` is now only an ask, answered while the switch is on; the
+  computer sends `clipboard_watch` too, to say what its switch says. New feature name
+  `clipboard_sync`; `clipboard_watch` is now announced on GNOME where XWayland runs. Phone
+  to-do: keep the computer's `clipboard_watch` and, while it is on, send the phone's
+  clipboard when Linksy comes to the front, from the text menu and from a tile; take the
+  computer's text without a snack bar.
