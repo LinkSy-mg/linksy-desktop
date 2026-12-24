@@ -1151,6 +1151,31 @@ Kirigami.Page {
                         app.request("set_allow_control", { device: page.info.id, on: now }, () => app.refreshDevices());
                     }
                 }
+                // This clipboard and the device's own, kept the same
+                SwitchRow {
+                    id: clipboardRow
+                    property var info: null
+                    visible: info !== null
+                    iconName: "edit-paste"
+                    title: app.t("Sync Clipboard")
+                    subtitle: (info?.watches ?? true)
+                        ? app.t("Text you copy here is ready to paste on {device}, and what it sends is ready to paste here, without a notice. Passwords from a password manager, files and images are not sent.", { device: page.name })
+                        : app.t("What {device} sends is ready to paste here, without a notice. This desktop doesn't let Linksy see what you copy, so text copied here still goes with Send Clipboard.", { device: page.name })
+                    checked: info?.on ?? false
+                    function load() {
+                        if (page.info === null) return;
+                        const id = page.info.id;
+                        app.request("clipboard_sync", { device: id }, (ok, got) => { if (ok && id === page.info?.id) clipboardRow.info = got });
+                    }
+                    Component.onCompleted: load()
+                    onSwitched: now => app.request("set_clipboard_sync", { device: page.info.id, on: now }, (ok, err) => {
+                        if (ok) clipboardRow.info = Object.assign({}, clipboardRow.info, { on: now });
+                        else {
+                            app.toast(err);
+                            clipboardRow.load();
+                        }
+                    })
+                }
                 // This computer's notifications on the phone, once the phone can show them and this
                 // computer can listen for them
                 SwitchRow {

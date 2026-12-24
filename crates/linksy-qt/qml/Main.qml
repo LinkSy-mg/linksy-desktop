@@ -488,7 +488,10 @@ Kirigami.ApplicationWindow {
             break;
         case "clipboard":
             if (root.active) backend.setClipboard(ev.text);
-            toast(t("Copied from {name}", { name: ev.from.name }));
+            // In sync, it's just there to paste
+            request("clipboard_sync", { device: ev.from.id }, (ok, sync) => {
+                if (!ok || !sync.on) toast(t("Copied from {name}", { name: ev.from.name }));
+            });
             break;
         case "ring":
             if (ev.on) toast(t("{name} is looking for this computer", { name: ev.from.name }));
