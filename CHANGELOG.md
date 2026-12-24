@@ -65,6 +65,11 @@ Linksy for Linux. Each version's section becomes its release notes.
   F5 also set off the shortcuts of the Print, volume and power keys, and a shortcut sent from
   the phone (Super+Q) did nothing. The keyboard Linksy types with there now has each key where
   a real keyboard has it (#126, thanks @carlosrl19).
+- **USB tethering stays on.** With Use the Cable Automatically on for a phone, turning USB
+  tethering on in the phone's settings lasted a moment: the computer saw the phone come back
+  and switched it to Linksy again, which ended tethering and opened the app. A phone that is
+  sharing its connection over the cable is now left alone; Connect by USB Cable still switches
+  it when you ask (linksy-mobile#40, thanks @theFramebuffer).
 
 ## 0.19.1
 
