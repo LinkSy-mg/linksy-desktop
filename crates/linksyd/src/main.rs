@@ -72,7 +72,7 @@ pub static QUIT: tokio::sync::Notify = tokio::sync::Notify::const_new();
 const FEATURES: &[&str] = &[
     "files", "clipboard", "open_url", "ring", "battery", "media_state", "media_remote", "call_state", "heartbeat",
     "import", "fs", "input", "screen", "control", "display", "camera", "watch", "notifications", "sms",
-    "clipboard_file", "microphone", "picture", "deck", "deck_layout_save", "deck_stats", "preflight",
+    "clipboard_file", "clipboard_sync", "microphone", "picture", "deck", "deck_layout_save", "deck_stats", "preflight",
 ];
 
 /// Fixed default port so a peer's last known address stays valid across restarts.
@@ -258,6 +258,7 @@ async fn run() -> ExitCode {
     if args.notifications {
         tokio::spawn(notify::run(node.clone()));
     }
+    let _ = clipboard::SYNC.set(clipboard::SyncPrefs::load(data_dir.join("clipboard.json")));
     tokio::spawn(clipboard::run(node.clone(), args.notifications));
     if args.open_links {
         tokio::spawn(links::run(node.clone()));

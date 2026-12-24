@@ -62,6 +62,10 @@ pub enum Request {
     SetComputerNotifications { phone: String, on: bool },
     /// Keep an app's notifications from going to phones, or let them.
     MuteComputerApp { app: String, muted: bool },
+    /// Sync Clipboard with a device (docs/protocol.md §4.29): whether it's on, and whether
+    /// this desktop lets Linksy see what is copied here.
+    ClipboardSync { device: String },
+    SetClipboardSync { device: String, on: bool },
     /// Ask a phone to turn on `feature`: `notifications` (the Inbox) or `gallery`
     /// (docs/protocol.md §4.21).
     TurnOn { to: String, feature: String },
@@ -486,6 +490,16 @@ pub struct Finding {
     pub detail: String,
     /// What Linksy can do about it, as a button.
     pub action: Option<FindingAction>,
+}
+
+/// Sync Clipboard with one device.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClipboardSync {
+    /// Text copied here goes to it by itself, and what it sends lands here without a notice.
+    pub on: bool,
+    /// This desktop lets Linksy see what is copied here. Without that, only what the
+    /// device sends is in sync.
+    pub watches: bool,
 }
 
 /// What this computer's notifications on a phone come to.
@@ -962,6 +976,14 @@ impl Client {
 
     pub async fn set_computer_notifications(&self, phone: impl Into<String>, on: bool) -> Result<(), ClientError> {
         self.call(Request::SetComputerNotifications { phone: phone.into(), on }).await
+    }
+
+    pub async fn clipboard_sync(&self, device: impl Into<String>) -> Result<ClipboardSync, ClientError> {
+        self.call(Request::ClipboardSync { device: device.into() }).await
+    }
+
+    pub async fn set_clipboard_sync(&self, device: impl Into<String>, on: bool) -> Result<(), ClientError> {
+        self.call(Request::SetClipboardSync { device: device.into(), on }).await
     }
 
     pub async fn mute_computer_app(&self, app: impl Into<String>, muted: bool) -> Result<(), ClientError> {

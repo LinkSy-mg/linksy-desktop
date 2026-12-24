@@ -270,6 +270,15 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
             crate::outbox::OUTBOX.get().ok_or("notifications for phones aren't running")?.mute(&app, muted)?;
             Ok(Value::Null)
         }
+        Request::ClipboardSync { device } => {
+            let id = paired(node, &device)?;
+            json(serde_json::to_value(crate::clipboard::SYNC.get().ok_or("the clipboard isn't running")?.info(&id)))
+        }
+        Request::SetClipboardSync { device, on } => {
+            let id = paired(node, &device)?;
+            crate::clipboard::SYNC.get().ok_or("the clipboard isn't running")?.set(id, on)?;
+            Ok(Value::Null)
+        }
         Request::Snap { to } => {
             let id = resolve(node, &to)?;
             node.request_snap(&id).await.map_err(|e| e.to_string())?;
@@ -622,7 +631,11 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         }
         Request::Forget { target } => {
             let id = resolve(node, &target)?;
-            Ok(Value::Bool(node.forget(&id).map_err(|e| e.to_string())?))
+            let forgotten = node.forget(&id).map_err(|e| e.to_string())?;
+            if let Some(sync) = crate::clipboard::SYNC.get() {
+                sync.forget(&id);
+            }
+            Ok(Value::Bool(forgotten))
         }
     }
 }
