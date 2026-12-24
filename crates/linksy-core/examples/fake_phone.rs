@@ -41,7 +41,8 @@
 //! `--close` ends it after; `--watch-terminal SECONDS` watches longer than 3 s (it stops
 //! early when the computer ends the terminal).
 //! `--notifications-later SECONDS` starts without `notifications` and announces it after
-//! that long, as when the user turns the listener on.
+//! that long, as when the user turns the listener on. `--notify-after SECONDS` posts the
+//! `--notify` notification only then, and says how long it took to arrive.
 //! `--gallery DIR` shows the photos and videos under DIR as its gallery: a folder is an
 //! album, a file's modification time is when it was taken, a JPEG or PNG up to 256 KiB is
 //! its own thumbnail. Adding or removing a file there sends `gallery_changed`.
@@ -76,6 +77,7 @@ async fn main() {
     let (mut data_dir, mut port, mut name) = (None, 0, "Test Phone".to_string());
     let (mut level, mut charging, mut seconds) = (None, false, 60);
     let mut notify = None;
+    let mut notify_after = 0;
     let mut chats = false;
     let mut notifications_later: Option<u64> = None;
     let mut display: Option<std::path::PathBuf> = None;
@@ -158,6 +160,7 @@ async fn main() {
                 let title = value();
                 notify = Some((title, value()));
             }
+            "--notify-after" => notify_after = value().parse().expect("--notify-after SECONDS"),
             "--deck" => {
                 let run = value();
                 deck = Some(match run.split_once('=') {
@@ -269,6 +272,7 @@ async fn main() {
         }
     }
     if let Some((title, body)) = notify {
+        tokio::time::sleep(Duration::from_secs(notify_after)).await;
         let n = RemoteNotification {
             key: "fake|messages|1".into(),
             app: "org.example.messages".into(),
@@ -277,11 +281,13 @@ async fn main() {
             body,
             can_reply: true,
             actions: vec![NotificationButton { id: "read".into(), label: "Mark as Read".into() }],
+            time: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|t| t.as_millis() as u64),
             ..Default::default()
         };
         for t in node.trusted() {
+            let started = std::time::Instant::now();
             match node.post_notification(&t.device.id, n.clone()).await {
-                Ok(()) => println!("notification sent to {}", t.device.name),
+                Ok(()) => println!("notification sent to {} in {} ms", t.device.name, started.elapsed().as_millis()),
                 Err(e) => println!("notification to {}: {e}", t.device.name),
             }
         }
