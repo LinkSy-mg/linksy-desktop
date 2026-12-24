@@ -750,6 +750,7 @@ async fn main() {
             }
             e = events.recv() => match e {
                 Ok(Event::Clipboard { from, text }) => println!("CLIPBOARD from {}: {text}", from.name),
+                Ok(Event::ClipboardWatch { from, on }) => println!("CLIPBOARD SYNC with {}: {}", from.name, if on { "on" } else { "off" }),
                 Ok(Event::Ring { from, on }) => println!("{} {}", if on { "RING from" } else { "ring stopped by" }, from.name),
                 Ok(Event::TransferComplete { .. }) if import.is_some() => println!("import done"),
                 Ok(Event::TransferFailed { reason, .. }) if import.is_some() => println!("import failed: {reason}"),
