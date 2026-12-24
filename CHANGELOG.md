@@ -11,6 +11,14 @@ Linksy for Linux. Each version's section becomes its release notes.
   files are not sent unasked.
 
 ### Changed
+- **Notifications arrive at once.** The link between your phone and your computer used to
+  close after a minute of nothing, so the next notification first had to find the computer
+  again, and one that couldn't was dropped. The link now stays open while the phone shows
+  its notifications here (on your network and over USB, never through the relay), comes
+  back by itself when it drops or when either device changes network, and a notification
+  that went into a dead link is sent again instead of lost. This works with the phone app
+  you have; the next phone release adds the same care on its side. A computer that sends
+  its own notifications to a phone keeps that link too.
 - **The Qt app uses the whole window.** A device's page is as wide as the window on every tab,
   the Inbox, Gallery and History fill the room under the tabs with one scrollbar each, the
   divider in the Inbox can be dragged, and Preferences is cards with its sections in a sidebar
