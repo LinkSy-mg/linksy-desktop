@@ -1051,6 +1051,11 @@ computer or on the phone.
   by USB Cable guide, **off by default** (also for phones that said yes before). On, that
   phone is switched as soon as it's plugged in, as before. The setting lives on the
   computer (`usb-auto.json`, keyed by the phone's USB serial); the phone needs nothing.
+  **A phone that is tethering is left alone** (after desktop 0.19.1, linksy-mobile#40): when
+  the person turns USB tethering on, the phone comes back as a network card (RNDIS, CDC ECM
+  or CDC NCM), and the computer no longer switches it on its own, nor tries a switch again.
+  Connect by USB Cable, on the computer or as `usb_connect`, still switches it: that ends
+  tethering, and the person asked.
 - **Shipped in desktop 0.8.7:** no question on plug-in, Connect from the guide (the phone's
   page leads there), and the automatic switch. **Desktop 0.9:** `usb_plugged` (sent to
   connected Android phones when the list changes and when they connect) and `usb_connect`

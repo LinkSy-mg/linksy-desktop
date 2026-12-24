@@ -305,6 +305,10 @@ impl Usb {
             if state == UsbState::Accessory || usb.unanswered.lock().unwrap().contains(&key) {
                 return;
             }
+            // It came back sharing its connection: the person chose that on the phone
+            if tethering(&kinds(&d)) {
+                return;
+            }
             if tries >= SWITCH_TRIES {
                 warn!("{} never came back as an accessory", d.product_string().unwrap_or("the phone"));
                 usb.set_state(id, UsbState::Failed, Some("The phone didn't switch to Linksy. Unlock it, then try again".into()));
@@ -361,10 +365,8 @@ impl Usb {
         self.plugged.lock().unwrap().insert(id, (d.clone(), UsbPhone { key: key.clone(), name, state, error, auto }));
         self.tell_phones();
         self.probe(key.clone(), d.clone());
-        // Nothing asked: on its own only for a phone set to use the cable automatically
-        // (once an Android phone is paired), and not again after its app didn't answer
         let always = std::env::var("LINKSY_USB").is_ok_and(|v| v == "always");
-        if !(auto || always) || !self.has_phone() || unanswered {
+        if !switches_itself(auto || always, self.has_phone(), unanswered, &kinds(&d)) {
             return;
         }
         tokio::spawn(async move {
@@ -383,10 +385,29 @@ fn key_of(d: &DeviceInfo) -> String {
     d.serial_number().map(str::to_string).unwrap_or_else(|| format!("{:04x}:{:04x}", d.vendor_id(), d.product_id()))
 }
 
+/// The class, subclass and protocol of each interface a device shows now.
+fn kinds(d: &DeviceInfo) -> Vec<(u8, u8, u8)> {
+    d.interfaces().map(|i| (i.class(), i.subclass(), i.protocol())).collect()
+}
+
+/// A phone sharing its connection over the cable (USB tethering): it shows a network card,
+/// as RNDIS (Android's, Microsoft's or the old CDC one), CDC ECM or CDC NCM.
+fn tethering(kinds: &[(u8, u8, u8)]) -> bool {
+    kinds.iter().any(|k| matches!(k, (0xe0, 0x01, 0x03) | (0xef, 0x04, 0x01) | (0x02, 0x02, 0xff) | (0x02, 0x06 | 0x0d, _)))
+}
+
+/// Whether a phone that was just plugged in is switched with nobody asking: one set to use
+/// the cable automatically, once an Android phone is paired, and not again after its app
+/// didn't answer. Never one that is tethering: the person chose that on the phone, and the
+/// switch would end it (linksy-mobile#40).
+fn switches_itself(auto: bool, paired: bool, unanswered: bool, kinds: &[(u8, u8, u8)]) -> bool {
+    auto && paired && !unanswered && !tethering(kinds)
+}
+
 /// An Android phone: it shows a file-transfer (MTP/PTP) or ADB interface, or it's from a
 /// phone maker and isn't a disk, keyboard, camera or sound card.
 fn looks_like_phone(d: &DeviceInfo) -> bool {
-    let kinds: Vec<(u8, u8, u8)> = d.interfaces().map(|i| (i.class(), i.subclass(), i.protocol())).collect();
+    let kinds = kinds(d);
     if kinds.iter().any(|k| matches!(k, (0x06, 0x01, 0x01) | (0xff, 0x42, 0x01))) || d.interfaces().any(|i| i.interface_string() == Some("MTP")) {
         return true;
     }
@@ -618,6 +639,61 @@ mod tests {
         assert_eq!(pick(&two, None, "B", true), Some(1));
         assert_eq!(pick(&two, None, "C", false), None);
         assert_eq!(pick(&[], None, "A", false), None);
+    }
+
+    // Interfaces as phones show them (class, subclass, protocol), from `lsusb -v`.
+    const MTP: (u8, u8, u8) = (0x06, 0x01, 0x01);
+    const ADB: (u8, u8, u8) = (0xff, 0x42, 0x01);
+    const CDC_DATA: (u8, u8, u8) = (0x0a, 0x00, 0x00);
+    const RNDIS_ANDROID: (u8, u8, u8) = (0xe0, 0x01, 0x03);
+    const RNDIS_MISC: (u8, u8, u8) = (0xef, 0x04, 0x01);
+    const RNDIS_CDC: (u8, u8, u8) = (0x02, 0x02, 0xff);
+    const ECM: (u8, u8, u8) = (0x02, 0x06, 0x00);
+    const NCM: (u8, u8, u8) = (0x02, 0x0d, 0x00);
+    /// A Samsung's modem beside its file transfer: serial, not a network card.
+    const ACM_MODEM: (u8, u8, u8) = (0x02, 0x02, 0x01);
+
+    #[test]
+    fn a_tethering_phone_is_told_from_the_other_usb_modes() {
+        for sharing in [
+            &[RNDIS_ANDROID, CDC_DATA][..],
+            &[RNDIS_ANDROID, CDC_DATA, ADB],
+            &[RNDIS_MISC, CDC_DATA],
+            &[RNDIS_CDC, CDC_DATA],
+            &[ECM, CDC_DATA],
+            &[NCM, (0x0a, 0x00, 0x01)],
+            &[NCM, (0x0a, 0x00, 0x01), ADB],
+        ] {
+            assert!(tethering(sharing), "{sharing:x?}");
+        }
+        for other in [
+            &[][..],
+            &[MTP],
+            &[MTP, ADB],
+            &[MTP, ACM_MODEM, CDC_DATA],
+            &[(0x06, 0x01, 0x01), ADB],
+            // Charging only, MIDI, and Linksy's own accessory mode
+            &[(0xff, 0xff, 0x00)],
+            &[(0x01, 0x01, 0x00), (0x01, 0x03, 0x00)],
+            &[(0xff, 0xff, 0x00), ADB],
+        ] {
+            assert!(!tethering(other), "{other:x?}");
+        }
+    }
+
+    /// "Use the cable automatically" took the port back from a phone the moment its owner
+    /// turned USB tethering on (linksy-mobile#40).
+    #[test]
+    fn a_tethering_phone_is_never_switched_unasked() {
+        let (auto, paired, unanswered) = (true, true, false);
+        assert!(switches_itself(auto, paired, unanswered, &[MTP]));
+        assert!(switches_itself(auto, paired, unanswered, &[(0xff, 0xff, 0x00)]));
+        assert!(!switches_itself(auto, paired, unanswered, &[RNDIS_ANDROID, CDC_DATA]));
+        assert!(!switches_itself(auto, paired, unanswered, &[NCM, (0x0a, 0x00, 0x01), ADB]));
+        // As before: only when set to, once a phone is paired, and not after its app didn't answer
+        assert!(!switches_itself(false, paired, unanswered, &[MTP]));
+        assert!(!switches_itself(auto, false, unanswered, &[MTP]));
+        assert!(!switches_itself(auto, paired, true, &[MTP]));
     }
 
     #[test]
