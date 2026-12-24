@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -335,6 +336,7 @@ impl Sessions {
         loop {
             let path = socket_path("webcam", session.id);
             let listener = bind(&path)?;
+            let writes = CAMERA_WRITES.load(Ordering::Relaxed);
             let mut child = helper_command("linksy-screen")
                 .arg("webcam")
                 .arg("--socket")
@@ -343,6 +345,7 @@ impl Sessions {
                 .arg(format!("Linksy Camera ({})", session.peer.name))
                 .arg("--fps")
                 .arg(mode.fps.to_string())
+                .args(writes.then_some("--write"))
                 .kill_on_drop(true)
                 .spawn()?;
             let accepted = tokio::select! {
@@ -357,7 +360,8 @@ impl Sessions {
             let _ = std::fs::remove_file(&path);
             let (mut local, _) = accepted.map_err(|_| std::io::Error::other("the webcam didn't start"))??;
             // Video to the helper, camera_control frames to the phone, until the session
-            // ends (return) or the frame rate changes (start again).
+            // ends (return), the frame rate changes (start again) or the helper says
+            // `v4l2sink` can't feed the camera device (start again, None).
             let next = loop {
                 tokio::select! {
                     n = tokio::io::AsyncReadExt::read(&mut session.recv, &mut buf) => match n {
@@ -368,7 +372,10 @@ impl Sessions {
                         }
                         Ok(n) => {
                             if local.write_all(&buf[..n]).await.is_err() {
-                                helper_ended(&mut child, &session.peer.name).await;
+                                let status = helper_ended(&mut child, &session.peer.name).await;
+                                if status.is_some_and(|s| writes_instead(s, writes)) {
+                                    break None;
+                                }
                                 let _ = session.send.shutdown().await;
                                 return Ok(());
                             }
@@ -376,6 +383,9 @@ impl Sessions {
                     },
                     // The helper gave up by itself: the phone's stream would go nowhere
                     status = child.wait() => {
+                        if status.as_ref().is_ok_and(|s| writes_instead(*s, writes)) {
+                            break None;
+                        }
                         let _ = session.send.shutdown().await;
                         let status = status?;
                         say_missing_piece(status, &session.peer.name);
@@ -387,8 +397,13 @@ impl Sessions {
                             return Ok(());
                         }
                     }
-                    Some(new) = rate.recv() => break new,
+                    Some(new) = rate.recv() => break Some(new),
                 }
+            };
+            let Some(next) = next else {
+                CAMERA_WRITES.store(true, Ordering::Relaxed);
+                info!("v4l2sink can't feed the Linksy Camera device here: the camera starts again with Linksy writing the frames to it, and so does every camera until the service restarts");
+                continue;
             };
             info!("webcam from {} now {}x{} at {} fps", session.peer.name, next.width, next.height, next.fps);
             let _ = child.kill().await;
@@ -845,11 +860,24 @@ fn say_missing_piece(status: std::process::ExitStatus, device: &str) {
     let _ = device;
 }
 
+/// What `linksy-screen webcam` exits with when `v4l2sink` can't feed the Linksy Camera
+/// device: GStreamer before 1.26 on v4l2loopback 0.14 and later (desktop#105).
+const WRITE_FRAMES: i32 = 4;
+
+/// Set once a camera ended that way: from then on the helper is told to write the frames
+/// to the device itself (`--write`), so no later camera fails first.
+static CAMERA_WRITES: AtomicBool = AtomicBool::new(false);
+
+/// Whether a webcam helper that ended is started again to write the frames itself.
+fn writes_instead(status: std::process::ExitStatus, writes: bool) -> bool {
+    !writes && status.code() == Some(WRITE_FRAMES)
+}
+
 /// A helper whose socket closed: if it has ended by itself, why is looked at.
-async fn helper_ended(child: &mut tokio::process::Child, device: &str) {
-    if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_millis(150), child.wait()).await {
-        say_missing_piece(status, device);
-    }
+async fn helper_ended(child: &mut tokio::process::Child, device: &str) -> Option<std::process::ExitStatus> {
+    let status = tokio::time::timeout(Duration::from_millis(150), child.wait()).await.ok()?.ok()?;
+    say_missing_piece(status, device);
+    Some(status)
 }
 
 /// Ends a helper politely: SIGTERM, and a moment to put back what it made (the microphone's
@@ -919,6 +947,19 @@ mod tests {
         assert_eq!(picture_for(Some(Link::Away)), (4_000, 30));
         for link in [Some(Link::Lan), Some(Link::Usb), None] {
             assert_eq!(picture_for(link), (16_000, 60));
+        }
+    }
+
+    #[test]
+    fn a_webcam_that_v4l2sink_cannot_feed_starts_again_writing_its_frames() {
+        use std::os::unix::process::ExitStatusExt;
+        let exited = |code: i32| std::process::ExitStatus::from_raw(code << 8);
+        assert!(writes_instead(exited(WRITE_FRAMES), false));
+        // Once it writes them, there is nothing left to fall back to
+        assert!(!writes_instead(exited(WRITE_FRAMES), true));
+        // A missing piece, any other failure, a clean end, a kill
+        for status in [exited(MISSING_PIECE), exited(1), exited(0), std::process::ExitStatus::from_raw(libc::SIGKILL)] {
+            assert!(!writes_instead(status, false), "{status}");
         }
     }
 
