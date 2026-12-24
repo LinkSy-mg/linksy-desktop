@@ -58,9 +58,9 @@ feature, feature by feature, is `docs/protocol.md` §2.
 
 The computer's side of everything below is released. What is left is on the phone
 (as the phone's side last reported it; the computer has not seen all of its messages yet):
-- **Notifications at once** (§4.6 "Kept links"): keep what a computer didn't take and send it when the link is back, instead of dropping it and skipping that computer for a minute.
-- **Sync Clipboard** (§4.29): follow the computer's switch, and a Quick Settings tile that sends what was copied in one tap.
-- **The app starts on Android 7 and 9** (linksy-mobile#41, #31), and plays video where the hardware decoder refuses it (#26).
+- **Android 0.3.14** is written and waits for its release and a try on real phones: notifications at once (§4.6 "Kept links": what a computer didn't take waits for it), Sync Clipboard with a Quick Settings tile (§4.29), no crash on Android 7 (linksy-mobile#41), the next video decoder where the first refuses (#26), and a memory card in the phone's files (#93).
+- **The app starts on Android 9** (linksy-mobile#31): no cause found yet.
+- **Pairing over a USB cable with a Sony phone** (linksy-mobile#30): the phone reads nothing from the computer; waiting for its log.
 - **Phone to phone** (§4.22): the page, the check before sending and apps are in 0.3.5. Reconnection after a network change is in 0.3.6; whether it holds for a large transfer between phones (the 410 MB case of 2026-11-13) is not yet measured on a real pair.
 - **60 fps** screens: decoding and display are in 0.3.5; the first measurements on phones are not in yet.
 
