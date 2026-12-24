@@ -59,6 +59,12 @@ Linksy for Linux. Each version's section becomes its release notes.
   (and a Copy button), and the hidden notification is left out. From away without Allow
   Everything From Away, or when texting is off on the phone, the notification is shown as
   before. Phones that don't give their texts are unchanged (#119, thanks @yurividal).
+- **Typing from the phone on Hyprland and Sway loses no letters.** In Chromium and the browsers
+  and apps built on it, every "s" and "~" typed from the phone (Write, Keyboard) never arrived,
+  nor did some accented letters (ñ, É, ¿, ¡ after a few others). On Hyprland, Escape and F2 to
+  F5 also set off the shortcuts of the Print, volume and power keys, and a shortcut sent from
+  the phone (Super+Q) did nothing. The keyboard Linksy types with there now has each key where
+  a real keyboard has it (#126, thanks @carlosrl19).
 
 ## 0.19.1
 
