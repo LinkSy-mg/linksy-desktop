@@ -137,6 +137,10 @@ pub async fn run(node: Node) {
         return;
     }
     outbox.listening.store(true, std::sync::atomic::Ordering::Relaxed);
+    // A notification is only sent to a phone that is connected: theirs stay so
+    for phone in outbox.wanted() {
+        node.keep_link(&phone, true);
+    }
 
     // To ask who the notification server is: the monitor can't send
     let Ok(caller) = zbus::Connection::session().await else { return };

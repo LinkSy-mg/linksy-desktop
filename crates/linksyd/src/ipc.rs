@@ -263,6 +263,7 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         Request::SetComputerNotifications { phone, on } => {
             let id = paired(node, &phone)?;
             crate::outbox::OUTBOX.get().ok_or("notifications for phones aren't running")?.set(id, on)?;
+            node.keep_link(&id, on);
             Ok(Value::Null)
         }
         Request::MuteComputerApp { app, muted } => {
