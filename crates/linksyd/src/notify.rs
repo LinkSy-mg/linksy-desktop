@@ -178,8 +178,13 @@ pub async fn run(node: Node) {
                 show(t!("Paired with {device}", device = device.name), t!("You can now share files and more.").into());
             }
             Event::Notification { from, title, body } => {
-                let body = with_sender(&body, &from.name, t!("From {device}", device = from.name));
-                show(title, body);
+                // Off this thread: fitting the sender line asks the notification server
+                tokio::task::spawn_blocking(move || {
+                    let body = with_sender(&body, &from.name, t!("From {device}", device = from.name));
+                    if let Err(e) = base(&title, &body).show() {
+                        debug!("notification failed: {e}");
+                    }
+                });
             }
             Event::Battery { from, battery } if battery.level <= LOW_BATTERY && !battery.charging => {
                 if warned.insert(from.id) {
