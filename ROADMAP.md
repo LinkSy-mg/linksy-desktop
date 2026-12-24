@@ -6,7 +6,7 @@ both sides can work in parallel. Protocol details go into `docs/protocol.md` §4
 
 Effort: **S** = a day or two, **M** = a few days, **L** = a week or more.
 
-Linksy for Linux is at **0.17.1** and Linksy for Android at **0.3.11** (2026-11-19). They have their
+Linksy for Linux is at **0.20.0** and Linksy for Android at **0.3.13** (2026-12-24). They have their
 own version numbers, and this roadmap has none: a feature ships when it is ready, not with a
 number. It says what is **Done**, what is **Now**, **Next** and **Later**. Which side has which
 feature, feature by feature, is `docs/protocol.md` §2.
@@ -45,6 +45,11 @@ feature, feature by feature, is `docs/protocol.md` §2.
 | `linksy doctor` checks what the camera, microphone and screens need and tries them; Finish Setup checks every piece they use | 0.14.1, 0.15.0 | |
 | Away from home carries files through the relay when there is no direct path, at a speed shared between the devices sending | the relay, November 2026 | nothing to do |
 | **Handover**: one keyboard and mouse for two computers, switched with both Ctrl keys | 0.17.0 | |
+| Gauges on the deck: the computer's CPU, memory, disk, battery and more as tiles | 0.18.0 | 0.3.12 |
+| A security pass: pairing answered only while Add a Device is open, limits on what a phone can ask of the computer, texts kept off the relay | 0.19.0, 0.19.1 | 0.3.13 |
+| A phone's own texts in the Inbox, with their one-time codes | 0.19.1, 0.20.0 | 0.3.13 (the "sms" build) |
+| **Notifications at once**: the link between a phone and its computer stays open, and a notification is sent again instead of lost | 0.20.0 | to do (it already keeps the link) |
+| **Sync Clipboard**: text copied on the computer is ready to paste on the phone | 0.20.0 | to do (it takes the text today) |
 | **Snap to Computer**, **Copy to Computer**, a USB button (Connect by USB Cable), and the phone's half of the Connection Doctor | | 0.3.5 |
 | Transfers cut by a network change carry on for up to 2 minutes, and a change that takes nothing away no longer drops links | | 0.3.6 |
 | Remote Input: key rows, a Browser tab, middle click, a scroll strip, swipe typing and Write; a Remote page in the deck, a grid setting; the deck and phone fit tablets and landscape | | 0.3.6 to 0.3.11 |
@@ -53,7 +58,9 @@ feature, feature by feature, is `docs/protocol.md` §2.
 
 The computer's side of everything below is released. What is left is on the phone
 (as the phone's side last reported it; the computer has not seen all of its messages yet):
-- **Saving a deck to the computer** and **custom themes** (§4.26): the editor is in 0.3.5, saving and themes are to do.
+- **Notifications at once** (§4.6 "Kept links"): keep what a computer didn't take and send it when the link is back, instead of dropping it and skipping that computer for a minute.
+- **Sync Clipboard** (§4.29): follow the computer's switch, and a Quick Settings tile that sends what was copied in one tap.
+- **The app starts on Android 7 and 9** (linksy-mobile#41, #31), and plays video where the hardware decoder refuses it (#26).
 - **Phone to phone** (§4.22): the page, the check before sending and apps are in 0.3.5. Reconnection after a network change is in 0.3.6; whether it holds for a large transfer between phones (the 410 MB case of 2026-11-13) is not yet measured on a real pair.
 - **60 fps** screens: decoding and display are in 0.3.5; the first measurements on phones are not in yet.
 
@@ -183,9 +190,9 @@ phone side remains.*
 ### Gauges on the deck — S
 The computer's CPU, memory, swap, disk, battery, temperature, network speed and uptime as
 tiles on the phone's deck (§4.28).
-- **Desktop (done, unreleased):** reads each gauge only while a deck that shows it is open,
+- **Desktop (done, 0.18.0):** reads each gauge only while a deck that shows it is open,
   every 2 seconds, and sends `deck_stats`; a `stat` tile kind with a `metric`.
-- **Phone:** announce `deck_stats`, offer the tile in the editor's Add, draw it from
+- **Phone (done, 0.3.12):** announce `deck_stats`, offer the tile in the editor's Add, draw it from
   `deck_stats` (a ring or bar from `value`, `text` beside it), unavailable when the metric
   is missing.
 - **Done when:** a deck with a CPU, a memory and a battery tile shows them moving within
@@ -193,7 +200,7 @@ tiles on the phone's deck (§4.28).
 
 ### Automatic clipboard sync — M
 Text copied on one side is ready to paste on the other (§4.29).
-- **Desktop (done, unreleased):** Sync Clipboard, a switch on each device's page, off until
+- **Desktop (done, 0.20.0):** Sync Clipboard, a switch on each device's page, off until
   turned on. While it is on, text copied on the computer goes to the device as it is copied,
   and what the device sends lands on the clipboard without a notice. Never sent by itself:
   what a password manager marked as secret, files, images. It hears copies on KDE Plasma,
