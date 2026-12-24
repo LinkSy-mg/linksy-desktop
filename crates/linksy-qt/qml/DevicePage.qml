@@ -580,6 +580,16 @@ Kirigami.Page {
                     }
                 }
 
+                // Above the tiles, so choosing a tab never moves the tabs
+                TabRow {
+                    id: tabBar
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    visible: page.trusted
+                    onChosen: which => page.tab = which
+                    onScrollChanged: pinned.scroll = scroll
+                }
+
                 // What you do most: Send Files (also where files are dropped), then the rest
                 GridLayout {
                     id: actionTiles
@@ -697,15 +707,6 @@ Kirigami.Page {
                             }
                         }
                     }
-                }
-
-                TabRow {
-                    id: tabBar
-                    Layout.fillWidth: true
-                    Layout.topMargin: Kirigami.Units.largeSpacing
-                    visible: page.trusted
-                    onChosen: which => page.tab = which
-                    onScrollChanged: pinned.scroll = scroll
                 }
 
                 Loader {
