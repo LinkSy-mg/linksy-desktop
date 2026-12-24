@@ -1,7 +1,15 @@
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 
 fn main() {
-    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("mg.diary.linksy").qml_files([
+    // The QML goes in as plain resources, not as QmlModule::qml_files: cxx-qt runs qmlcachegen
+    // over a module's QML files, and the C++ that generates calls Qt's private API
+    // (QQmlPrivate::AOTCompiledContext::mark, AOTLookupValidation::validateLookupSignature),
+    // symbols versioned Qt_<x.y.z>_PRIVATE_API. A linksy-qt built that way only starts with
+    // the exact Qt it was built against, so every Qt update of a rolling distribution broke
+    // it ("version `Qt_6.12.0_PRIVATE_API' not found"). Qt compiles plain QML when the window
+    // opens and keeps the result in its disk cache. Without a prefix they land under the
+    // module's qrc:/qt/qml/mg/diary/linksy/, where app.h loads qml/Main.qml.
+    let qml_files = [
         "qml/Main.qml",
         "qml/DevicesPage.qml",
         "qml/DevicePage.qml",
@@ -29,7 +37,9 @@ fn main() {
         "qml/Inbox.qml",
         "qml/InboxTab.qml",
         "qml/OnboardingPage.qml",
-    ]))
+    ];
+    let builder = CxxQtBuilder::new_qml_module(QmlModule::new("mg.diary.linksy"))
+        .qrc_resources(qml_files)
         .qt_module("Quick")
         .qt_module("QuickControls2")
         .qt_module("Widgets")
