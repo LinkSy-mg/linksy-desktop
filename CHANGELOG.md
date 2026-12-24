@@ -2,6 +2,18 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Fixed
+- **The phone's webcam works on Linux Mint 22, Ubuntu 24.04 and other systems with an older
+  GStreamer.** There the camera ended as soon as it started ("streaming stopped, reason error
+  (-5)"), in every app: GStreamer before 1.26 and the newer versions of the camera's driver
+  (v4l2loopback 0.14 and later) don't work together. When that happens, Linksy now writes the
+  pictures to the Linksy Camera itself, for that camera and every one after it until the
+  service restarts; only the first one takes about two seconds longer to show its picture.
+  Where the camera already worked, nothing changes (#105, thanks @zedocrob;
+  linksy-releases#15, thanks @rizapasha).
+
 ## 0.20.0
 
 ### Added
