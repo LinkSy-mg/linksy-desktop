@@ -82,6 +82,11 @@
     <keyword>nearby</keyword>
   </keywords>
   <releases>
+    <release version="0.20.1" date="2026-12-24">
+      <description>
+        <p>The phone's webcam works on Linux Mint 22, Ubuntu 24.04 and other systems with an older GStreamer, where the camera ended as soon as it started. Where it already worked, nothing changes.</p>
+      </description>
+    </release>
     <release version="0.20.0" date="2026-12-24">
       <description>
         <p>Notifications from your phone arrive at once: the link to it stays open, comes back by itself, and a notification is sent again instead of lost. Sync Clipboard, a switch on each device's page, makes text you copy here ready to paste on the phone. A Ping from the phone no longer stops the service, typing from the phone on Hyprland and Sway loses no letters, and USB tethering stays on.</p>

@@ -2,7 +2,7 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
-## Unreleased
+## 0.20.1
 
 ### Fixed
 - **The phone's webcam works on Linux Mint 22, Ubuntu 24.04 and other systems with an older
