@@ -5,6 +5,19 @@ Linksy for Linux. Each version's section becomes its release notes.
 ## Unreleased
 
 ### Added
+- **Sync Clipboard.** Text you copy on the computer is ready to paste on your phone, and what
+  the phone sends is ready to paste here, with no button and no notification. It is a switch
+  on each device's page, under Settings, in both apps (`linksy clip-sync <device> on` in a
+  terminal), and it is off until you turn it on. Never sent by itself: a password copied from
+  a password manager (KeePassXC, Bitwarden and the others that mark it the way Klipper
+  understands), files, images, and text that came from another device. From away it needs
+  Allow Everything From Away. Linksy hears what you copy on KDE Plasma, Hyprland, Sway, niri
+  and X11, and on GNOME through XWayland; only while a device with the switch on is there,
+  and without checking the clipboard on a timer. In the Flatpak on GNOME it can't hear it:
+  there the switch makes the phone's text arrive quietly, and what you copy here still goes
+  with Send Clipboard. On the phone, Android lets an app read the clipboard only while it is
+  in front, so what you copy there goes when you open Linksy with "Send what you copy" on,
+  or with "Copy to Computer" in the text menu (#9, #122, thanks @mehransaedi).
 - **The clipboard follows Handover.** When the hotkey hands your keyboard and mouse to the
   other computer, what you copied here is put on its clipboard, and when you take them back,
   what you copied there comes back. The text, one small file or an image; several or big
@@ -19,6 +32,10 @@ Linksy for Linux. Each version's section becomes its release notes.
   that went into a dead link is sent again instead of lost. This works with the phone app
   you have; the next phone release adds the same care on its side. A computer that sends
   its own notifications to a phone keeps that link too.
+- **A phone that asks for your clipboard waits for the switch.** With "Get its clipboard" on,
+  a phone used to get everything you copied as soon as it asked. The computer now sends
+  only once Sync Clipboard is on for that phone, and the first time the phone asks, a
+  notification says so, with a Turn On button.
 - **The Qt app uses the whole window.** A device's page is as wide as the window on every tab,
   the Inbox, Gallery and History fill the room under the tabs with one scrollbar each, the
   divider in the Inbox can be dragged, and Preferences is cards with its sections in a sidebar
