@@ -73,6 +73,9 @@ ColumnLayout {
 
     QQC2.ScrollView {
         Layout.fillWidth: true
+        // It takes the height the page gives it, from a little to a lot
+        Layout.fillHeight: true
+        Layout.minimumHeight: Kirigami.Units.gridUnit * 12
         Layout.preferredHeight: Kirigami.Units.gridUnit * 33
         visible: tab.store.status === ""
         ListView {
