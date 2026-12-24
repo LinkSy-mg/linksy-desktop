@@ -25,6 +25,10 @@ Linksy for Linux. Each version's section becomes its release notes.
   (#121, thanks @yurividal).
 
 ### Fixed
+- **A Ping no longer stops the service.** Tapping Ping on a phone made the service on the
+  computer crash ("Cannot start a runtime from within a runtime") when no notification had been
+  shown there in the half minute before, and whatever was in use ended with it. The ping is
+  now shown like any other notification (linksy-releases#15).
 - **The Qt app still opens after a Qt update.** Built against the distribution's own Qt (the
   AUR package, a build from source), its window stopped opening at the next Qt update
   ("Qt_6.12.0_PRIVATE_API not found"). It no longer depends on one exact Qt (#124, thanks
