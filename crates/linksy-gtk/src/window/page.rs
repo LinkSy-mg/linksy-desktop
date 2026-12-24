@@ -62,6 +62,8 @@ pub enum Action {
     DndSync(bool),
     /// Show this computer's notifications on the phone, or stop.
     ForwardNotifications(bool),
+    /// Keep this clipboard and the device's in sync, or stop.
+    SyncClipboard(bool),
     /// Ask the phone to turn on `notifications` (the Inbox) or `gallery`.
     TurnOn(&'static str),
     /// A tab shows, to fill.
@@ -197,6 +199,8 @@ pub struct DevicePage {
     away_row: adw::SwitchRow,
     /// This computer's notifications on the phone.
     forward_row: adw::SwitchRow,
+    /// "Sync Clipboard".
+    clipboard_row: adw::SwitchRow,
     /// "Always Accept Files".
     accept_row: adw::SwitchRow,
     /// "Always Allow Screen and Control".
@@ -488,6 +492,14 @@ impl DevicePage {
                 e(Action::ForwardNotifications(row.is_active()));
             }
         });
+        let clipboard_row = adw::SwitchRow::builder().title(t!("Sync Clipboard")).subtitle_lines(4).visible(false).build();
+        clipboard_row.add_prefix(&gtk::Image::builder().icon_name("edit-paste-symbolic").build());
+        let (e, s) = (emit.clone(), syncing.clone());
+        clipboard_row.connect_active_notify(move |row| {
+            if !s.get() {
+                e(Action::SyncClipboard(row.is_active()));
+            }
+        });
         let accept_row = adw::SwitchRow::builder().title(t!("Always Accept Files")).subtitle_lines(2).build();
         accept_row.add_prefix(&gtk::Image::builder().icon_name("folder-download-symbolic").build());
         let (e, s) = (emit.clone(), syncing.clone());
@@ -542,6 +554,7 @@ impl DevicePage {
         settings.append(&lock_row);
         settings.append(&accept_row);
         settings.append(&screen_row);
+        settings.append(&clipboard_row);
         settings.append(&forward_row);
         settings.append(&away_row);
         let terminals = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).visible(false).css_classes(["boxed-list"]).build();
@@ -929,6 +942,7 @@ impl DevicePage {
             lock_row,
             away_row,
             forward_row,
+            clipboard_row,
             accept_row,
             screen_row,
             terminal_box,
@@ -1001,6 +1015,20 @@ impl DevicePage {
         self.forward_row.set_active(info.is_some_and(|i| i.on));
         self.syncing.set(false);
         self.settings_visible(true);
+    }
+
+    /// Whether this clipboard and the device's are kept in sync; none hides the switch until
+    /// the service says.
+    pub fn show_clipboard_sync(&self, device: &str, info: Option<linksy_ipc::ClipboardSync>) {
+        self.clipboard_row.set_visible(info.is_some());
+        let subtitle = match info {
+            Some(i) if !i.watches => t!("What {device} sends is ready to paste here, without a notice. This desktop doesn't let Linksy see what you copy, so text copied here still goes with Send Clipboard.", device),
+            _ => t!("Text you copy here is ready to paste on {device}, and what it sends is ready to paste here, without a notice. Passwords from a password manager, files and images are not sent.", device),
+        };
+        self.clipboard_row.set_subtitle(&glib::markup_escape_text(&subtitle));
+        self.syncing.set(true);
+        self.clipboard_row.set_active(info.is_some_and(|i| i.on));
+        self.syncing.set(false);
     }
 
     /// The phone's controls as last known; none hides them.

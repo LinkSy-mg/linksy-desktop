@@ -289,6 +289,60 @@ impl Window {
         self.page.show_forward(&d.device.name, info.as_ref().filter(|_| super::can(&d.device, "computer_notifications")));
     }
 
+    /// Ask the service whether this clipboard is kept in sync with the device, for its page.
+    pub(super) fn load_clipboard_sync(self: &Rc<Self>, id: Fingerprint) {
+        if !self.device(&id).is_some_and(|d| d.trusted) {
+            return;
+        }
+        let Some(c) = self.client() else { return };
+        let call = self.bridge.call(&c, move |c| async move { c.clipboard_sync(id.to_string()).await });
+        let w = self.clone();
+        glib::spawn_future_local(async move {
+            if let Ok(info) = call.await {
+                w.state.borrow_mut().clipboard_sync.insert(id, info);
+                w.show_clipboard_sync();
+            }
+        });
+    }
+
+    pub(super) fn show_clipboard_sync(&self) {
+        let Some(d) = self.selected_device() else { return };
+        let info = self.state.borrow().clipboard_sync.get(&d.device.id).copied();
+        self.page.show_clipboard_sync(&d.device.name, info.filter(|_| d.trusted));
+    }
+
+    pub(super) fn sync_clipboard(self: &Rc<Self>, id: Fingerprint, on: bool) {
+        let Some(c) = self.client() else { return };
+        let call = self.bridge.call(&c, move |c| async move { c.set_clipboard_sync(id.to_string(), on).await });
+        let w = self.clone();
+        glib::spawn_future_local(async move {
+            match call.await {
+                Ok(()) => {
+                    if let Some(info) = w.state.borrow_mut().clipboard_sync.get_mut(&id) {
+                        info.on = on;
+                    }
+                }
+                Err(e) => {
+                    w.toast_error(&e, Some(id));
+                    w.load_clipboard_sync(id);
+                }
+            }
+        });
+    }
+
+    /// "Copied from X", unless the two clipboards are in sync: then it's just there to paste.
+    pub(super) fn copied_from(self: &Rc<Self>, from: linksy_ipc::linksy_core::DeviceInfo) {
+        let Some(c) = self.client() else { return };
+        let id = from.id;
+        let call = self.bridge.call(&c, move |c| async move { c.clipboard_sync(id.to_string()).await });
+        let w = self.clone();
+        glib::spawn_future_local(async move {
+            if !call.await.is_ok_and(|info| info.on) {
+                w.toast(&t!("Copied from {name}", name = from.name));
+            }
+        });
+    }
+
     pub(super) fn forward_notifications(self: &Rc<Self>, id: Fingerprint, on: bool) {
         let Some(c) = self.client() else { return };
         let call = self.bridge.call(&c, move |c| async move { c.set_computer_notifications(id.to_string(), on).await });

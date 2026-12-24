@@ -123,6 +123,8 @@ struct State {
     controls: HashMap<Fingerprint, linksy_ipc::PhoneControlsInfo>,
     /// Whether this computer's notifications go to each phone.
     forward: HashMap<Fingerprint, linksy_ipc::ComputerNotifications>,
+    /// Whether this clipboard is kept in sync with each device.
+    clipboard_sync: HashMap<Fingerprint, linksy_ipc::ClipboardSync>,
 }
 
 pub struct Window {
@@ -626,6 +628,7 @@ impl Window {
                 page::Action::Controls(change) => w.change_controls(id, change),
                 page::Action::DndSync(on) => w.keep_dnd_in_sync(id, on),
                 page::Action::ForwardNotifications(on) => w.forward_notifications(id, on),
+                page::Action::SyncClipboard(on) => w.sync_clipboard(id, on),
                 page::Action::TurnOn(feature) => w.ask_turn_on(id, feature),
                 page::Action::ViewScreen => w.view_screen(id),
                 page::Action::Extend => w.extend_to(id),
@@ -1149,6 +1152,7 @@ impl Window {
                 self.refresh_devices();
                 self.load_controls(id);
                 self.load_forward(id);
+                self.load_clipboard_sync(id);
             }
             Event::PairingRequest { request, device, code, incoming, older } => self.show_pairing(request, device, code, incoming, older),
             Event::Paired { device } => {
@@ -1242,7 +1246,7 @@ impl Window {
                 if self.window.is_active() {
                     self.window.clipboard().set_text(&text);
                 }
-                self.toast(&t!("Copied from {name}", name = from.name));
+                self.copied_from(from);
             }
             // The service opens it; the timeline shows it.
             Event::OpenUrl { .. } => {}
@@ -1583,6 +1587,7 @@ impl Window {
                 }
                 self.load_controls(d.device.id);
                 self.load_forward(d.device.id);
+                self.load_clipboard_sync(d.device.id);
                 match self.page.tab() {
                     page::Tab::Files => self.files_shown(d.device.id),
                     page::Tab::Gallery if can(&d.device, "gallery") => self.gallery_shown(d.device.id),
@@ -1632,6 +1637,7 @@ impl Window {
                 self.page.show_device(&d, &staged, locks);
                 self.show_controls();
                 self.show_forward();
+                self.show_clipboard_sync();
                 self.page.show_terminals(&d, self.state.borrow().terminals.as_ref());
                 self.page.avatar.set_custom_image(self.state.borrow().pictures.get(&d.device.id));
                 let camera = self.state.borrow().camera.filter(|(_, id)| *id == d.device.id);
