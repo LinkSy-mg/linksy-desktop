@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use linksy_core::{DeviceInfo, Fingerprint, Node, RemoteNotification};
 use linksy_i18n::t;
 use linksy_ipc::{MutedApp, NotificationPrefs};
-use tracing::warn;
+use tracing::{debug, warn};
 
 /// The start of the key of a text shown here from the phone's own messages.
 const SMS_KEY: &str = "sms:";
@@ -292,6 +292,9 @@ impl Mirror {
         loop {
             match events.recv().await {
                 Ok(Event::NotificationPosted { from, notification }) => {
+                    if let Some(late) = lateness(notification.time) {
+                        debug!("{}'s notification got here {late} ms after its time", from.name);
+                    }
                     let prefs = self.prefs();
                     if prefs.muted.iter().any(|m| m.app == notification.app) {
                         continue;
@@ -455,6 +458,13 @@ impl Mirror {
             });
         });
     }
+}
+
+/// How long after its own time a notification got here, when the two clocks agree well
+/// enough to say (it is the phone's clock): for the logs, to see what a link costs.
+fn lateness(time_ms: Option<u64>) -> Option<u64> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+    now.checked_sub(time_ms?).filter(|late| *late < 600_000)
 }
 
 /// Take a notification off the screen by its id.
