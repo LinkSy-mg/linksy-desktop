@@ -95,6 +95,13 @@ impl History {
         let _ = self.inner.updates.send(entry);
     }
 
+    /// The newest entry with `peer`, when it is clipboard text that came from it.
+    fn last_clipboard(&self, peer: &Fingerprint) -> Option<Uuid> {
+        let entries = self.inner.entries.lock().unwrap();
+        let last = entries.iter().rev().find(|e| e.peer == *peer)?;
+        (last.direction == Direction::Incoming && matches!(last.what, Shared::Clipboard { .. })).then_some(last.id)
+    }
+
     fn update(&self, id: Uuid, f: impl FnOnce(&mut HistoryEntry)) {
         let entry = {
             let mut entries = self.inner.entries.lock().unwrap();
@@ -173,7 +180,14 @@ impl History {
                         None => self.update(transfer, |e| e.status = status),
                     }
                 }
-                Event::Clipboard { from, text } => self.upsert(incoming(&from, Shared::Clipboard { text })),
+                Event::Clipboard { from, text } => {
+                    let mut entry = incoming(&from, Shared::Clipboard { text });
+                    // A clipboard in sync changes often: one entry, kept current
+                    if let Some(last) = self.last_clipboard(&from.id).filter(|_| crate::clipboard::synced(&from.id)) {
+                        entry.id = last;
+                    }
+                    self.upsert(entry);
+                }
                 Event::Notification { from, title, body } => self.upsert(incoming(&from, Shared::Ping { title, body })),
                 Event::OpenUrl { from, url } => self.upsert(incoming(&from, Shared::Link { url })),
                 // A phone's sound along with its screen is part of that entry, not one of its own
