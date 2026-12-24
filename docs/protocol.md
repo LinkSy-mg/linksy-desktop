@@ -66,9 +66,9 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Deck: the phone as buttons for the computer | Done (0.12.1) | Done (0.3.3) | `deck_open`, `deck_actions`, `deck_run` (§4.19) |
 | Deck layouts made on the computer | Done (0.12.1) | Done (0.3.3) | `deck_layout`, feature `deck_layout` (§4.20) |
 | Deck edited on the phone, saved to the computer; custom themes and commands | Building (0.14.0) | Editor done (0.3.5), saving and themes to do | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
-| Deck gauges: CPU, memory, disk, battery, temperature, network, uptime | Done (unreleased) | To do | `deck_stats`, tile kind `stat`, feature `deck_stats` (§4.28) |
+| Deck gauges: CPU, memory, disk, battery, temperature, network, uptime | Done (0.18.0) | Done (0.3.12) | `deck_stats`, tile kind `stat`, feature `deck_stats` (§4.28) |
 | Images/files on the clipboard | Done | Done | offer with `"clipboard":true` (§4.5) |
-| Clipboard sync: a switch per device on the computer | Done (unreleased); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). To do: follow the computer's switch, a tile | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
+| Clipboard sync: a switch per device on the computer | Done (0.20.0); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). To do: follow the computer's switch, a tile | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
 | Phone as microphone | Done | Done | session `microphone`, raw PCM (§4.8) |
 | USB cable (no Wi-Fi, lower latency) | Done (cable v2, 0.11.0) | Works on some phones, not yet every one | Android Open Accessory + UDP bridge (§4.11); a Samsung A05 connects since phone 0.3.3 but lags (releases#8); the plan to make it work everywhere is in `ROADMAP.md` |
 | Camera controls from the computer | Done | Done | §4.8; docs/android-app.md §2.8 |
@@ -2272,7 +2272,7 @@ hotkey on the first. A phone never takes part and never announces it.
   and takes them back at once when the link goes. The receiver ends the session by closing
   its end; its own keyboard and mouse keep working throughout.
 
-### 4.28 Deck gauges: the computer's CPU, memory, battery and more on the deck (desktop, unreleased)
+### 4.28 Deck gauges: the computer's CPU, memory, battery and more on the deck (desktop 0.18.0)
 
 A `stat` tile (§4.20) shows one number about the computer the deck belongs to, kept fresh
 while the deck is open. The computer reads it and sends it; the phone only draws it.
@@ -2318,7 +2318,7 @@ computer → phone {"type":"deck_stats","stats":[
 - Core: `Node::deck_stats(to, stats)`, `Event::DeckStats`, `deck_layout::METRICS`.
   Desktop: `linksyd/src/stats.rs`.
 
-### 4.29 Clipboard sync: a switch on the computer (desktop, unreleased)
+### 4.29 Clipboard sync: a switch on the computer (desktop 0.20.0)
 
 A computer keeps its clipboard and a paired device's the same once its user turns on **Sync
 Clipboard** for that device (the device's page › Settings in both apps, or
@@ -2983,7 +2983,7 @@ robust against any encoder (GPU ones may slice too):
   raw 8-byte input events. Computers only: a phone never asks for it, never announces it,
   and has nothing to do. If the phone's code matches on `SessionKind` exhaustively, add the
   variant and decline it.
-- **2026-11-23** — **Deck gauges** (§4.28), desktop, unreleased: a `stat` tile kind (`props.metric`:
+- **2026-11-23** — **Deck gauges** (§4.28), desktop 0.18.0: a `stat` tile kind (`props.metric`:
   `cpu`, `ram`, `swap`, `disk`, `battery`, `temp`, `net_down`, `net_up`, `uptime`) and a
   computer → phone `deck_stats` message, every 2 s while a deck that shows one is open. Feature
   `deck_stats`, announced by both sides. Phone to-do: announce `deck_stats`, offer the tile in
@@ -2998,7 +2998,7 @@ robust against any encoder (GPU ones may slice too):
   shown; new phones get Wi-Fi and Bluetooth off on the deck. Phone to-do: a phone that
   dials a computer must announce `pairing: 2` (it does since core 0.9.13); one that relied on
   the clipboard or links from away must be told to allow everything from away.
-- **2026-11-30** — Desktop, unreleased: the `sms_*` messages need Allow Everything From Away
+- **2026-11-30** — Desktop 0.19.1: the `sms_*` messages need Allow Everything From Away
   from away, in both directions; `sms_send` is limited to 10 recipients and 1600 characters, and
   `limit` is clamped at 100 on receipt. Phone to-do: ask for the same away permission before
   pushing `sms_message`, and ask the user before sending a text that a computer asked for.
@@ -3008,7 +3008,7 @@ robust against any encoder (GPU ones may slice too):
   is dialed again when it ends; notifications and clipboard text wait for the other side to
   have them and are sent once more over a link that went quiet. Phone to-do in §7: keep and
   resend what a computer didn't take, and call `network_changed()` on connectivity changes.
-- **2026-12-24** — **Clipboard sync** (§4.29), desktop, unreleased, no new message: a Sync
+- **2026-12-24** — **Clipboard sync** (§4.29), desktop 0.20.0, no new message: a Sync
   Clipboard switch per device on the computer, off until turned on. While it is on the
   computer sends `clipboard` as its text changes (never what a password manager marked
   secret, files or images) and takes the device's `clipboard` without a notification. A
