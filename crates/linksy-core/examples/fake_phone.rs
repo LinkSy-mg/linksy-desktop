@@ -622,11 +622,15 @@ async fn main() {
                     "size_options":[[1280,720],[1920,1080]]});
                 let r = node.send_camera_state(&peer.id, id, state).await;
                 println!("camera for {}: state sent {:?}", peer.name, r.map_err(|e| e.to_string()));
-                // A test picture, when GStreamer's command line is there.
+                // A test picture, when GStreamer's command line is there, the way a phone sends
+                // its camera: Annex-B (not the length-prefixed units x264enc and h264parse
+                // settle on by themselves), Constrained Baseline, a keyframe every 2 s and none
+                // in between (x264enc takes the test picture's snow for scene cuts).
                 let (send, recv) = (&mut s.send, &mut s.recv);
                 let picture = async move {
                     let child = tokio::process::Command::new("gst-launch-1.0")
-                        .args(["-q", "videotestsrc", "is-live=true", "!", "video/x-raw,width=1280,height=720,framerate=30/1", "!", "x264enc", "tune=zerolatency", "speed-preset=superfast", "!", "h264parse", "config-interval=-1", "!", "fdsink", "fd=1"])
+                        .args(["-q", "videotestsrc", "is-live=true", "!", "video/x-raw,width=1280,height=720,framerate=30/1", "!", "x264enc", "tune=zerolatency", "speed-preset=superfast", "key-int-max=60", "option-string=scenecut=0"])
+                        .args(["!", "video/x-h264,profile=constrained-baseline", "!", "h264parse", "config-interval=-1", "!", "video/x-h264,stream-format=byte-stream", "!", "fdsink", "fd=1"])
                         .stdout(std::process::Stdio::piped())
                         .stderr(std::process::Stdio::null())
                         .kill_on_drop(true)
