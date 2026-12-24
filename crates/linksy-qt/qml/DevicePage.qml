@@ -1065,13 +1065,18 @@ Kirigami.Page {
                 }
             }
 
-            Kirigami.PlaceholderMessage {
+            // The room the list would take, so the filters above stay at the top
+            Item {
                 Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.gridUnit
+                Layout.fillHeight: true
                 visible: entries.model.count === 0
-                icon.name: "view-history"
-                text: app.t("Nothing shared yet")
-                explanation: app.t("Files, clipboard text and pings you exchange show up here.")
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.gridUnit * 4
+                    icon.name: "view-history"
+                    text: app.t("Nothing shared yet")
+                    explanation: app.t("Files, clipboard text and pings you exchange show up here.")
+                }
             }
             QQC2.ScrollView {
                 Layout.fillWidth: true

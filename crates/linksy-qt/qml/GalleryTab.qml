@@ -62,11 +62,14 @@ ColumnLayout {
 
     QQC2.Label {
         Layout.fillWidth: true
+        // The room the photos would take, so the row above stays at the top
+        Layout.fillHeight: true
         Layout.topMargin: Kirigami.Units.gridUnit * 2
         Layout.bottomMargin: Kirigami.Units.gridUnit * 2
         visible: tab.store.status !== ""
         text: tab.store.status
         horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
         wrapMode: Text.Wrap
         opacity: 0.7
     }
