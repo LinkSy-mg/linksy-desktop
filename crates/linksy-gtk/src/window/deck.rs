@@ -15,6 +15,8 @@ use linksy_ipc::{CommandKind, DeckCommand, DeckOption, DeckPrefs};
 use super::Window;
 use crate::fmt;
 
+mod themes;
+
 /// The group a command with none shows in (the service names it so).
 const DEFAULT_GROUP: &str = "Commands";
 
@@ -83,6 +85,7 @@ impl DeckView {
         made.extend(self.action_groups(&prefs, &query));
         if query.is_empty() {
             made.push(self.commands_group(&prefs));
+            made.push(self.themes_group(&prefs));
         }
         for group in &made {
             self.root.add(group);
@@ -526,10 +529,14 @@ impl Window {
                         state.deck = Some(id);
                         state.deck_view = Some(view);
                     }
-                    // Development aid (screenshots): LINKSY_SCREENSHOT_DECK_DIALOG=add or edit (the second command)
+                    // Development aid (screenshots): LINKSY_SCREENSHOT_DECK_DIALOG=add, edit (the second command) or theme
                     let (open, shown) = (std::env::var("LINKSY_SCREENSHOT_DECK_DIALOG").ok(), w.state.borrow().deck_view.clone());
                     if let (Some(open), Some(view)) = (open, shown) {
-                        glib::timeout_add_local_once(Duration::from_millis(600), move || view.edit_command(if open == "edit" { Some(1) } else { None }));
+                        glib::timeout_add_local_once(Duration::from_millis(600), move || match open.as_str() {
+                            "theme" => view.edit_theme(None),
+                            "edit" => view.edit_command(Some(1)),
+                            _ => view.edit_command(None),
+                        });
                     }
                     w.camera_title.set_title(t!("Deck"));
                     w.camera_title.set_subtitle(&name);

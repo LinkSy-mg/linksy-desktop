@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use linksy_core::{DeckAction, DeviceInfo, DeviceView, Direction, Event, Fingerprint, RemoteNotification, SessionKind, Settings, SmsMessage, SmsThread, Uuid};
+use linksy_core::{DeckAction, DeckThemeDef, DeviceInfo, DeviceView, Direction, Event, Fingerprint, RemoteNotification, SessionKind, Settings, SmsMessage, SmsThread, Uuid};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -139,6 +139,16 @@ pub enum Request {
     SetDeckAction { phone: String, action: String, on: bool },
     /// The user's commands, all of them (a new one without an `id`); answers them as saved.
     SetDeckCommands { commands: Vec<DeckCommand> },
+    /// The user's deck themes, all of them (docs/protocol.md §4.26; a new one with an empty
+    /// `id`); answers them as saved.
+    SetDeckThemes { themes: Vec<DeckThemeDef> },
+    /// Show a theme on a phone's deck without keeping it; none ends that. Answers whether
+    /// that phone's deck is showing, so the theme is on its screen.
+    DraftDeckTheme {
+        phone: String,
+        #[serde(default)]
+        theme: Option<DeckThemeDef>,
+    },
     /// Try one command line on this computer, as the deck would; answers how it went.
     TestDeckCommand { line: String },
     /// Forget the screen this computer's user picked for other devices to see or control,
@@ -352,6 +362,15 @@ pub struct DeckPrefs {
     /// The icon names a command may have (the phone's set), in the order to offer them.
     #[serde(default)]
     pub icons: Vec<String>,
+    /// The user's own themes, the same for every phone.
+    #[serde(default)]
+    pub themes: Vec<DeckThemeDef>,
+    /// The five built-in looks as themes to start a new one from (no `id` or `name`).
+    #[serde(default)]
+    pub presets: Vec<DeckThemeDef>,
+    /// Whether this phone's app draws custom themes; an older one shows each as its base look.
+    #[serde(default)]
+    pub draws_themes: bool,
 }
 
 /// The layouts a computer keeps for a phone, for the deck's page.
@@ -1121,6 +1140,14 @@ impl Client {
 
     pub async fn set_deck_commands(&self, commands: Vec<DeckCommand>) -> Result<Vec<DeckCommand>, ClientError> {
         self.call(Request::SetDeckCommands { commands }).await
+    }
+
+    pub async fn set_deck_themes(&self, themes: Vec<DeckThemeDef>) -> Result<Vec<DeckThemeDef>, ClientError> {
+        self.call(Request::SetDeckThemes { themes }).await
+    }
+
+    pub async fn draft_deck_theme(&self, phone: impl Into<String>, theme: Option<DeckThemeDef>) -> Result<bool, ClientError> {
+        self.call(Request::DraftDeckTheme { phone: phone.into(), theme }).await
     }
 
     pub async fn test_deck_command(&self, line: impl Into<String>) -> Result<CommandRun, ClientError> {

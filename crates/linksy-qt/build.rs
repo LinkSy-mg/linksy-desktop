@@ -27,6 +27,7 @@ fn main() {
         "qml/ControlsCard.qml",
         "qml/DoctorPage.qml",
         "qml/DeckView.qml",
+        "qml/DeckThemes.qml",
         "qml/WhatsNew.qml",
         "qml/UpgradeDialog.qml",
         "qml/PhoneFiles.qml",

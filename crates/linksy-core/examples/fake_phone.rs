@@ -763,6 +763,7 @@ async fn main() {
                 Ok(Event::NotificationAction { key, action, .. }) => println!("ACTION {action} on {key}"),
                 Ok(Event::NotificationDismissed { key, .. }) => println!("DISMISSED {key}"),
                 Ok(e @ Event::DeckLayout { .. }) => print_deck(&e, ""),
+                Ok(e @ Event::DeckThemeDraft { .. }) => print_deck(&e, ""),
                 // A made-up past: a message every hour, three days back.
                 Ok(Event::InboxHistory { from, app, conversation, before_ms, limit }) if chats => {
                     let oldest = before_ms.saturating_sub(3 * 86_400_000);
@@ -933,7 +934,7 @@ async fn deck_message(events: &mut tokio::sync::broadcast::Receiver<Event>, pc: 
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return None,
             };
-            if let Event::DeckActions { from, .. } | Event::DeckState { from, .. } | Event::DeckLayout { from, .. } | Event::DeckLayoutRefused { from, .. } = &e
+            if let Event::DeckActions { from, .. } | Event::DeckState { from, .. } | Event::DeckLayout { from, .. } | Event::DeckLayoutRefused { from, .. } | Event::DeckThemeDraft { from, .. } = &e
                 && from.id == *pc
             {
                 return Some(e);
@@ -956,6 +957,7 @@ fn print_deck(e: &Event, state: &str) {
             let themes: Vec<String> = layouts.layouts.iter().map(|l| l.theme.id.clone()).collect();
             println!("DECK_LAYOUT version={} active={} layouts={} tiles(portrait/landscape)={} themes={} custom_themes={}", layouts.version, layouts.active, layouts.layouts.len(), each.join(","), themes.join(","), layouts.themes.len());
         }
+        Event::DeckThemeDraft { theme, .. } => println!("DECK_THEME_DRAFT {}", serde_json::to_string(theme).unwrap()),
         Event::DeckLayoutRefused { code, reason, version, .. } => println!("DECK_REFUSED code={code:?} version={version} reason={reason}"),
         _ => {}
     }

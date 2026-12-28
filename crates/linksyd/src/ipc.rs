@@ -467,6 +467,8 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
             Ok(Value::Null)
         }
         Request::SetDeckCommands { commands } => json(serde_json::to_value(deck().await?.set_commands(commands)?)),
+        Request::SetDeckThemes { themes } => json(serde_json::to_value(deck().await?.set_themes(themes)?)),
+        Request::DraftDeckTheme { phone, theme } => Ok(Value::Bool(deck().await?.draft_theme(&paired(node, &phone)?, theme).await?)),
         Request::TestDeckCommand { line } => {
             if line.trim().is_empty() || line.len() > crate::deck_cmd::MAX_LINE {
                 return Err("a command line is 1 to 4000 characters".into());

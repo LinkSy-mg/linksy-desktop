@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use linksy_core::deck_layout::{self, MAX_BYTES};
+use linksy_core::deck_theme;
 use linksy_core::{DeckAction, DeckFace, DeckKind, DeckLayout, DeckLayouts, DeckRefusal, DeckState, DeckTheme, DeckThemeDef, DeckTile, Event, Fingerprint, MediaCommand, Node, Uuid};
 use linksy_i18n::t;
 use linksy_ipc::{CommandKind, DeckCommand, DeckLayoutInfo, DeckOption, DeckPrefs};
@@ -258,6 +259,8 @@ enum Job {
     Run(Fingerprint, Act),
     /// What a phone may do changed (`None`: any phone): its list again, if its deck shows.
     Actions(Option<Fingerprint>),
+    /// The user's themes changed: connected phones get them.
+    Themes,
     /// The volume changed.
     Sound,
     /// Time to ask the user's toggles what they are now.
@@ -414,9 +417,78 @@ impl<D: Desktop> Deck<D> {
             layouts: l.layouts.len(),
             saved_at: saved.layouts_at.get(phone).copied(),
         });
+        let themes = saved.themes.clone();
         drop(saved);
         let actions = self.named(phone, offered).into_iter().zip(on).map(|(action, on)| DeckOption { action, on }).collect();
-        DeckPrefs { actions, commands, asked, layout, icons: deck_layout::ICONS.iter().map(|i| i.to_string()).collect() }
+        let presets = deck_layout::THEMES.iter().filter_map(|base| DeckThemeDef::from_preset(base, "", "")).collect();
+        let draws_themes = self.inner.node.get().is_some_and(|node| node.peer_has(phone, "deck_themes"));
+        DeckPrefs { actions, commands, asked, layout, icons: deck_layout::ICONS.iter().map(|i| i.to_string()).collect(), themes, presets, draws_themes }
+    }
+
+    /// Replace the user's themes (a new one, or one whose id is taken, gets an id). A saved
+    /// layout that names a theme no longer kept takes that theme's base look.
+    pub fn set_themes(&self, themes: Vec<DeckThemeDef>) -> Result<Vec<DeckThemeDef>, String> {
+        let mut saved = self.inner.saved.lock().unwrap();
+        let mut kept = HashSet::new();
+        let list: Vec<DeckThemeDef> = themes
+            .into_iter()
+            .map(|mut t| {
+                t.name = t.name.trim().to_string();
+                if !saved.themes.iter().any(|s| s.id == t.id) || !kept.insert(t.id.clone()) {
+                    t.id = format!("t:{}", &Uuid::new_v4().simple().to_string()[..12]);
+                }
+                t
+            })
+            .collect();
+        deck_theme::check_all(&list)?;
+        let gone: HashMap<&str, &str> = saved.themes.iter().filter(|s| !list.iter().any(|t| t.id == s.id)).map(|s| (s.id.as_str(), s.base.as_str())).collect();
+        let mut next = saved.clone();
+        for layouts in next.layouts.values_mut() {
+            let mut changed = false;
+            for layout in &mut layouts.layouts {
+                if let Some(base) = gone.get(layout.theme.id.as_str()) {
+                    layout.theme.id = base.to_string();
+                    changed = true;
+                }
+            }
+            if changed {
+                layouts.version += 1;
+            }
+        }
+        next.themes = list.clone();
+        self.save(&next)?;
+        *saved = next;
+        drop(saved);
+        let _ = self.inner.jobs.send(Job::Themes);
+        Ok(list)
+    }
+
+    /// Show `theme` on `phone`'s deck without keeping it, or go back (none). Whether its deck
+    /// is showing: if not, there is nothing to see it on.
+    pub async fn draft_theme(&self, phone: &Fingerprint, theme: Option<DeckThemeDef>) -> Result<bool, String> {
+        let theme = match theme {
+            // A theme still being made has no id yet, and may have no name
+            Some(mut t) => {
+                if !deck_theme::is_theme_id(&t.id) {
+                    t.id = "t:draft".into();
+                }
+                if t.name.trim().is_empty() {
+                    t.name = "Draft".into();
+                }
+                t.check()?;
+                Some(t)
+            }
+            None => None,
+        };
+        let Some(node) = self.inner.node.get() else { return Ok(false) };
+        if !self.reachable(node, phone) {
+            return Ok(false);
+        }
+        match node.deck_theme_draft(phone, theme.as_ref()).await {
+            Ok(()) => Ok(true),
+            Err(linksy_core::Error::Unsupported) => Ok(false),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     /// The questions with this computer's name and `phone`'s.
@@ -727,6 +799,16 @@ impl<D: Desktop> Deck<D> {
                         for phone in open {
                             told.insert(phone);
                             self.send_actions(&node, phone).await;
+                        }
+                    }
+                    Job::Themes => {
+                        // Only over links that are up: a theme is no reason to dial a phone
+                        for t in node.trusted() {
+                            if node.link(&t.device.id).is_some()
+                                && let Err(e) = self.push_layouts(&node, &t.device.id).await
+                            {
+                                debug!("deck themes: {e}");
+                            }
                         }
                     }
                     Job::Sound | Job::Poll => {}
@@ -1490,6 +1572,41 @@ mod tests {
         assert_eq!((refused.code, refused.version), (DeckRefusal::TooBig, 1), "{}", refused.reason);
         assert_eq!(d.layouts(&p).version, 1);
         assert_eq!(std::fs::read(dir.path().join("deck.json")).unwrap(), file);
+    }
+
+    #[test]
+    fn themes_get_ids_are_checked_and_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = deck(&dir);
+        let new = DeckThemeDef::from_preset("term", "", "  Night ").unwrap();
+        let kept = d.set_themes(vec![new.clone(), new.clone()]).unwrap();
+        assert!(kept.iter().all(|t| deck_theme::is_theme_id(&t.id) && t.name == "Night"));
+        assert_ne!(kept[0].id, kept[1].id);
+        // An edit keeps the id; a copy of the same id gets its own
+        let edited = DeckThemeDef { radius: 20, ..kept[0].clone() };
+        let again = d.set_themes(vec![edited.clone(), edited.clone()]).unwrap();
+        assert_eq!(again[0], edited);
+        assert_ne!(again[1].id, edited.id);
+        assert!(d.set_themes(vec![DeckThemeDef { ink: "white".into(), ..edited.clone() }]).is_err());
+        assert!(d.set_themes(vec![new; 25]).is_err());
+        assert_eq!(d.prefs(&phone(1)).themes, again, "a refused list changes nothing");
+        assert_eq!(d.prefs(&phone(1)).presets.len(), 5);
+        assert_eq!(ready(dir.path().join("deck.json"), Fake::default()).prefs(&phone(1)).themes, again);
+    }
+
+    #[test]
+    fn a_removed_theme_leaves_its_base_look_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = deck(&dir);
+        let p = phone(1);
+        let kept = d.set_themes(vec![DeckThemeDef::from_preset("eink", "", "Paper").unwrap()]).unwrap();
+        let mut mine = layouts("work", vec![]);
+        mine.layouts[0].theme = DeckTheme { id: kept[0].id.clone(), accent: "#ff7a59".into() };
+        let version = d.save_from_phone(&p, 0, mine).unwrap().version;
+        d.set_themes(Vec::new()).unwrap();
+        let after = d.layouts(&p);
+        assert_eq!((after.layouts[0].theme.id.as_str(), after.layouts[0].theme.accent.as_str()), ("eink", "#ff7a59"));
+        assert_eq!(after.version, version + 1, "the phone's older copy is stale now");
     }
 
     #[test]

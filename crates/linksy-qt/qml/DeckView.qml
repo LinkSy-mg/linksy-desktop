@@ -20,6 +20,10 @@ ColumnLayout {
     property var layout: null
     // The phone's icon names a command may have
     property var icons: []
+    // Your own themes, the five to start them from, and whether this phone draws them
+    property var themes: []
+    property var presets: []
+    property bool drawsThemes: false
     property string error: ""
     property string query: ""
     readonly property string needle: query.trim().toLowerCase()
@@ -44,6 +48,9 @@ ColumnLayout {
             page.asked = prefs.asked ?? [];
             page.layout = prefs.layout ?? null;
             page.icons = prefs.icons ?? [];
+            page.themes = prefs.themes ?? [];
+            page.presets = prefs.presets ?? [];
+            page.drawsThemes = prefs.draws_themes === true;
         });
     }
 
@@ -424,6 +431,19 @@ ColumnLayout {
                     }
                 }
             }
+        }
+
+        DeckThemes {
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            visible: page.needle === ""
+            app: page.app
+            phone: page.phone
+            name: page.name
+            themes: page.themes
+            presets: page.presets
+            drawsThemes: page.drawsThemes
+            onSaved: page.load()
         }
     }
 
