@@ -33,7 +33,7 @@ Decisions already made with the owner:
 
 ## 2. Feature status
 
-Desktop column: Linksy for Linux 0.20.1. Android column: Linksy for Android 0.3.13 and the
+Desktop column: Linksy for Linux 0.21.0. Android column: Linksy for Android 0.3.13 and the
 phone's `docs/android-app.md` (LinkSy-mg/linksy-mobile), checked 2026-12-28. "Not possible" rows are hidden by the
 desktop for Android phones (see §4.10). Work that is on main but not in a
 release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`.
@@ -65,7 +65,7 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Gallery: the phone's photos page by page | Done (0.12.1) | Done (0.3.3) | `gallery` stream, thumbnails, `send` (§4.18) |
 | Deck: the phone as buttons for the computer | Done (0.12.1) | Done (0.3.3) | `deck_open`, `deck_actions`, `deck_run` (§4.19) |
 | Deck layouts made on the computer | Done (0.12.1) | Done (0.3.3) | `deck_layout`, feature `deck_layout` (§4.20) |
-| Deck edited on the phone, saved to the computer; custom themes and commands | Done (0.14.0); themes made in the apps on main, not released | Done (0.3.12) | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
+| Deck edited on the phone, saved to the computer; custom themes and commands | Done (0.14.0); themes made in the apps (0.21.0) | Done (0.3.12) | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
 | Deck gauges: CPU, memory, disk, battery, temperature, network, uptime | Done (0.18.0) | Done (0.3.12) | `deck_stats`, tile kind `stat`, feature `deck_stats` (§4.28) |
 | Images/files on the clipboard | Done | Done | offer with `"clipboard":true` (§4.5) |
 | Clipboard sync: a switch per device on the computer | Done (0.20.0); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). Following the computer's switch and a tile are written for 0.3.14 | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
@@ -88,7 +88,7 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Connection Doctor | Done (0.13.0) | Done (0.3.5) | the computer checks its firewall, a VPN, a phone on another network or not answering, and the cable; no new messages |
 | The phone's controls on the computer (volumes, ringer, Do Not Disturb, flashlight) | Done (0.13.0): `linksy controls`, a Sound and Silence section on the phone's page in both apps, Keep Do Not Disturb in Sync (§4.24) | Done (0.3.5) | `controls_watch`, `controls_state`, `controls_set`, `controls_refused`; feature `phone_controls` |
 | This computer's notifications on the phone | Done (0.13.0): a switch per phone in both apps, `linksy forward` (§4.25) | Done (0.3.5) | `computer_notification`; feature `computer_notifications` |
-| Bluetooth (presence and a link) | The link is on main, not released; no presence (§4.30) | To do | the cable's framing over an RFCOMM service; not tried over a radio |
+| Bluetooth (presence and a link) | The link (0.21.0); no presence (§4.30) | To do | the cable's framing over an RFCOMM service; not tried over a radio |
 
 ## 3. How to build the phone app (recommendation)
 

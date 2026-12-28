@@ -6,7 +6,7 @@ both sides can work in parallel. Protocol details go into `docs/protocol.md` §4
 
 Effort: **S** = a day or two, **M** = a few days, **L** = a week or more.
 
-Linksy for Linux is at **0.20.1** and Linksy for Android at **0.3.13** (2026-12-24). They have their
+Linksy for Linux is at **0.21.0** and Linksy for Android at **0.3.13** (2026-12-28). They have their
 own version numbers, and this roadmap has none: a feature ships when it is ready, not with a
 number. It says what is **Done**, what is **Now**, **Next** and **Later**. Which side has which
 feature, feature by feature, is `docs/protocol.md` §2.
@@ -45,7 +45,7 @@ feature, feature by feature, is `docs/protocol.md` §2.
 | `linksy doctor` checks what the camera, microphone and screens need and tries them; Finish Setup checks every piece they use | 0.14.1, 0.15.0 | |
 | Away from home carries files through the relay when there is no direct path, at a speed shared between the devices sending | the relay, November 2026 | nothing to do |
 | **Handover**: one keyboard and mouse for two computers, switched with both Ctrl keys | 0.17.0 | |
-| **Deck themes** made on the computer and shown on the phone while they're made | on main, not released | 0.3.12 |
+| **Deck themes** made on the computer and shown on the phone while they're made | 0.21.0 | 0.3.12 |
 | Gauges on the deck: the computer's CPU, memory, disk, battery and more as tiles | 0.18.0 | 0.3.12 |
 | A security pass: pairing answered only while Add a Device is open, limits on what a phone can ask of the computer, texts kept off the relay | 0.19.0, 0.19.1 | 0.3.13 |
 | A phone's own texts in the Inbox, with their one-time codes | 0.19.1, 0.20.0 | 0.3.13 (the "sms" build) |
@@ -67,7 +67,7 @@ The computer's side of everything below is released. What is left is on the phon
 - **60 fps** screens: decoding and display are in 0.3.5; the first measurements on phones are not in yet.
 
 On the computer, next:
-- **Release the deck theme editor**, after a try with a real phone.
+- **Try the deck theme editor and Bluetooth with a real phone.**
 
 Not done, and why: datagrams for video and the pointer, BBR over the internet and a bitrate that follows the link while it runs (each needs measuring on a real link first); transfers with no shared network and Bluetooth (the first needs the computer to host a hotspot, which cuts its own Wi-Fi; the second needs a phone); the Wi-Fi Direct speed measurement (needs a phone).
 
@@ -230,7 +230,7 @@ offices): the phone and the computer make their own link.
   at Wi-Fi speed, and the computer is back on its usual Wi-Fi afterwards.
 
 ### Bluetooth — L
-- **Computer (done on main, not released):** the link itself (§4.30). Bluetooth LE presence is not built.
+- **Computer (done, 0.21.0):** the link itself (§4.30). Bluetooth LE presence is not built.
 - **Phone (to do):** connect to it. Then try both over a real radio.
 - **Transport:** Linksy's connection over Bluetooth (L2CAP channels; RFCOMM where they're
   missing) when there's no shared network. Same pairing, same encryption: only the carrier
@@ -274,7 +274,7 @@ phone, where it is touched. The computer decides what the phone may run.
   0.14.0; the GTK editor of 0.12.1 is gone.
 - **Phone (done, 0.3.12):** the editor (0.3.5), saving to the computer (`deck_layout_save`) and
   custom themes (`deck_themes`).
-- **Themes (done on main, not released):** your own looks, made on the computer from one of the five and
+- **Themes (done, 0.21.0):** your own looks, made on the computer from one of the five and
   shown live on the phone before they're kept (§4.26, `deck_theme_draft`).
 - **Done when:** a deck is arranged on the phone, saved to the computer, and every tile
   works; an action turned off on the computer stops at once, and one the phone asks for

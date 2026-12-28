@@ -2,7 +2,7 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
-## Unreleased
+## 0.21.0
 
 ### Added
 - **Bluetooth, the computer's side.** With no network in common, a phone paired with this
