@@ -1412,7 +1412,7 @@ impl Window {
         let state = self.state.borrow();
         let files: usize = state.moving.iter().map(|m| m.files.len()).sum();
         let (bytes, total) = state.moving.iter().filter_map(|m| state.progress.get(&m.id)).fold((0, 0), |(b, t), p| (b + p.bytes, t + p.total));
-        self.island.set_moving(files, (total > 0).then(|| bytes as f64 / total as f64));
+        self.island.set_moving(files, (total > 0).then_some(bytes as f64 / total as f64));
     }
 
     /// The Transfers tab of the device something's on its way with, else the one shown.

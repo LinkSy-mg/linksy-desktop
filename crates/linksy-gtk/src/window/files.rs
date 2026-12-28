@@ -859,7 +859,7 @@ impl Window {
         }
         let mut rows = self.files.rows.borrow_mut();
         let row = rows.entry(p.op).or_insert_with(|| self.files_copy_row(&p));
-        let percent = (p.total > 0).then(|| p.done as f64 / p.total as f64);
+        let percent = (p.total > 0).then_some(p.done as f64 / p.total as f64);
         row.title.set_label(&match p.dir {
             Some(_) => t!("Uploading {name}", name = p.name),
             None => t!("Copying {name}", name = p.name),
