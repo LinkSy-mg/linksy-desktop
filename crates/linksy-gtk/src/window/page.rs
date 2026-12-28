@@ -1102,6 +1102,8 @@ impl DevicePage {
             ("network-wireless-hotspot-symbolic", how.to_string())
         } else if d.connected && d.usb {
             ("media-removable-symbolic", t!("USB").to_string())
+        } else if d.connected && d.bluetooth {
+            ("bluetooth-active-symbolic", t!("Bluetooth").to_string())
         } else if d.connected && phone {
             ("network-wireless-symbolic", t!("Wi-Fi").to_string())
         } else if d.connected {

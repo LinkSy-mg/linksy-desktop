@@ -66,6 +66,13 @@ Kirigami.Page {
 
     // Its deck shows in place of the page, with Back
     property bool deckOpen: false
+    // Development aid (screenshots): LINKSY_SCREENSHOT_TAB=deck opens the phone's deck, once
+    // the device is chosen (choosing one closes it)
+    Timer {
+        running: backend.env("LINKSY_SCREENSHOT_TAB") === "deck"
+        interval: 2500
+        onTriggered: page.deckOpen = true
+    }
 
     // The phone saved its deck: the deck page asks again, once the service has kept it
     function deckReload() {
@@ -205,7 +212,7 @@ Kirigami.Page {
         // Through the relay is the slower way: said, so a slow transfer has its reason
         const away = d.away_relay === true ? app.t("Away from home, through the relay")
                    : d.away_relay === false ? app.t("Away from home, direct") : app.t("Away from home");
-        const what = d.away ? away : d.usb ? app.t("USB") : handheld ? app.t("Wi-Fi") : app.t("Local network");
+        const what = d.away ? away : d.usb ? app.t("USB") : d.bluetooth ? app.t("Bluetooth") : handheld ? app.t("Wi-Fi") : app.t("Local network");
         return typeof d.latency_ms === "number" ? app.t("{link} · {ms} ms", { link: what, ms: Math.max(1, d.latency_ms) }) : what;
     }
 

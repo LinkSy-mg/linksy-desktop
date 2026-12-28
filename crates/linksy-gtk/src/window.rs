@@ -1436,6 +1436,7 @@ impl Window {
             (Some(true), _) => transfers::Route::Direct,
             (Some(false), _) => transfers::Route::DirectSetup,
             (None, Some(d)) if d.usb => transfers::Route::Usb,
+            (None, Some(d)) if d.bluetooth => transfers::Route::Bluetooth,
             (None, Some(d)) if d.away => transfers::Route::Away,
             _ => transfers::Route::Wifi,
         };
@@ -2235,6 +2236,7 @@ fn sidebar_row(d: &DeviceView, picture: Option<&gdk::Texture>) -> gtk::ListBoxRo
 fn status_text(d: &DeviceView) -> &'static str {
     match (d.trusted, d.connected, d.nearby) {
         (true, true, _) if d.usb => t!("Connected by USB"),
+        (true, true, _) if d.bluetooth => t!("Connected by Bluetooth"),
         (true, true, _) if d.away => t!("Connected away from home"),
         (true, true, _) => t!("Connected"),
         (true, false, true) => t!("Nearby"),
@@ -2258,6 +2260,7 @@ fn route_text(note: &RouteNote) -> String {
     }
     let way = match note.route {
         Route::Usb => t!("USB cable"),
+        Route::Bluetooth => t!("Bluetooth"),
         Route::Direct => t!("Direct link"),
         Route::Lan => t!("Same network"),
         Route::Away => t!("Over the internet"),

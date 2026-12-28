@@ -486,6 +486,9 @@ pub struct DeviceView {
     /// Connected through a USB cable (docs/protocol.md §4.11) rather than the network.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usb: bool,
+    /// Connected over Bluetooth (docs/protocol.md §4.30).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bluetooth: bool,
     /// Connected away from home, over the internet (docs/protocol.md §4.13).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub away: bool,
@@ -524,12 +527,19 @@ pub struct DeviceView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Link {
+    /// Bluetooth (docs/protocol.md §4.30): slow, so anything else replaces it.
+    Bluetooth,
     /// Over the internet (an away bridge on 127.0.0.2): the last resort.
     Away,
     /// The same network.
     Lan,
     /// A USB cable (a bridge on another loopback address): the best.
     Usb,
+}
+
+/// Sessions that carry video or sound: more than Bluetooth can.
+fn too_much_for_bluetooth(kind: SessionKind) -> bool {
+    matches!(kind, SessionKind::Screen | SessionKind::Control | SessionKind::Display | SessionKind::Camera | SessionKind::Microphone)
 }
 
 /// Whether a text's recipients and body are within what one text may carry.
@@ -541,6 +551,7 @@ fn sms_fits(to: &[String], text: &str) -> bool {
 pub fn link_of(addr: SocketAddr) -> Link {
     match addr.ip().to_canonical() {
         std::net::IpAddr::V4(ip) if ip == crate::away::AWAY_IP => Link::Away,
+        std::net::IpAddr::V4(ip) if ip == crate::cable::BLUETOOTH_IP => Link::Bluetooth,
         ip if ip.is_loopback() => Link::Usb,
         _ => Link::Lan,
     }
@@ -928,6 +939,7 @@ impl Node {
                 battery: batteries.get(&t.device.id).copied(),
                 connected: peers.contains_key(&t.device.id),
                 usb: peers.get(&t.device.id).is_some_and(|p| link_of(p.conn.remote_address()) == Link::Usb),
+                bluetooth: peers.get(&t.device.id).is_some_and(|p| link_of(p.conn.remote_address()) == Link::Bluetooth),
                 away: peers.get(&t.device.id).is_some_and(|p| link_of(p.conn.remote_address()) == Link::Away),
                 away_relay: peers.get(&t.device.id).map(|p| p.conn.remote_address()).filter(|a| link_of(*a) == Link::Away).and_then(|a| bridges.as_ref().and_then(|b| b.relayed(a))),
                 direct: lanes.contains(&t.device.id),
@@ -957,7 +969,7 @@ impl Node {
             .collect();
         for (id, (device, _)) in nearby.iter() {
             if !trust.contains(id) {
-                out.push(DeviceView { device: device.clone(), trusted: false, connected: false, nearby: true, battery: None, usb: false, away: false, away_relay: None, direct: false, away_all: false, away_until: None, auto_accept: false, allow_screen: false, allow_control: false, latency_ms: None });
+                out.push(DeviceView { device: device.clone(), trusted: false, connected: false, nearby: true, battery: None, usb: false, bluetooth: false, away: false, away_relay: None, direct: false, away_all: false, away_until: None, auto_accept: false, allow_screen: false, allow_control: false, latency_ms: None });
             }
         }
         // Paired and reachable first, then devices to pair, then paired ones that are away.
@@ -1574,8 +1586,8 @@ impl Node {
         if known.as_ref().map(|(d, a)| (d, a)) != Some((&device, &addrs)) {
             self.emit(Event::DeviceFound { device: device.clone(), addrs });
         }
-        // Back on the same network: replace an away connection with a direct one.
-        if self.link(&device.id) == Some(Link::Away) {
+        // Back on the same network: replace an away or Bluetooth connection with a direct one.
+        if matches!(self.link(&device.id), Some(Link::Away | Link::Bluetooth)) {
             let (node, addrs, id) = (self.clone(), self.nearby_addrs(&device.id), device.id);
             tokio::spawn(async move {
                 if let Ok(conn) = node.race_connect(&addrs, &id).await {
@@ -1619,6 +1631,9 @@ impl Node {
 
     async fn open_session(&self, to: &Fingerprint, kind: SessionKind, terminal: Option<crate::protocol::TerminalOpen>, choose: bool) -> Result<(Session, Option<String>)> {
         let (conn, activity) = self.ensure_connection(to).await?;
+        if link_of(conn.remote_address()) == Link::Bluetooth && too_much_for_bluetooth(kind) {
+            return Err(Error::NeedsWifi);
+        }
         let busy = activity.hold();
         let peer = self.peer_info(to).ok_or(Error::Unreachable)?;
         let id = Uuid::new_v4();
@@ -1629,6 +1644,7 @@ impl Node {
             SessionMsg::SessionAccept { terminal, .. } => (None, terminal),
             SessionMsg::SessionDecline { reason: Some(r), .. } if r == "unsupported" => return Err(Error::Unsupported),
             SessionMsg::SessionDecline { reason: Some(r), .. } if r == "away" => return Err(Error::NotFromAway),
+            SessionMsg::SessionDecline { reason: Some(r), .. } if r == "bluetooth" => return Err(Error::NeedsWifi),
             SessionMsg::SessionDecline { reason: Some(reason), tries_left } => return Err(Error::Refused { reason, tries_left }),
             SessionMsg::SessionDecline { .. } => return Err(Error::Declined),
             other => return Err(protocol(format!("unexpected {other:?}"))),
@@ -2828,6 +2844,12 @@ impl Node {
         // A keyboard and mouse are handed over only to a computer that says it can take them
         if kind == SessionKind::Handover && !self.info().features.iter().any(|f| f == "handover") {
             let _ = write_msg(&mut send, &decline("unsupported", None)).await;
+            let _ = send.finish();
+            return;
+        }
+        // Refused before anyone is asked: there is nothing Bluetooth could show.
+        if self.link(&from.id) == Some(Link::Bluetooth) && too_much_for_bluetooth(kind) {
+            let _ = write_msg(&mut send, &decline("bluetooth", None)).await;
             let _ = send.finish();
             return;
         }

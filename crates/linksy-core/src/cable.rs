@@ -120,13 +120,28 @@ pub fn ends_full(len: usize) -> bool {
     len > 0 && len.is_multiple_of(512)
 }
 
+/// Where a Bluetooth bridge's packets come from, on both ends: a loopback address of its
+/// own, so the connection is known for what it is (docs/protocol.md §4.30).
+pub const BLUETOOTH_IP: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 3);
+
+/// The phone's end of a Bluetooth link: as [`phone_bridge`], with `socket` one end of a
+/// socket pair whose other end the app pumps to and from its `BluetoothSocket`. The node
+/// dials `127.0.0.3:port`.
+pub fn phone_bridge_bluetooth(socket: std::fs::File) -> std::io::Result<u16> {
+    bridge_on(BLUETOOTH_IP, socket, ACCESSORY_VERSION)
+}
+
 /// The phone's end of the cable (Android, docs/protocol.md §4.11): `accessory` is the
 /// accessory's file (`UsbManager.openAccessory`, then `detachFd()`), `computer_version` its
 /// version string. A local UDP port stands in for the computer: the node dials it
 /// (`node.connect(127.0.0.1:port)`) and every datagram crosses the cable. Runs on threads of
 /// its own until the cable goes; returns the port.
 pub fn phone_bridge(accessory: std::fs::File, computer_version: &str) -> std::io::Result<u16> {
-    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    bridge_on(Ipv4Addr::LOCALHOST, accessory, computer_version)
+}
+
+fn bridge_on(ip: Ipv4Addr, accessory: std::fs::File, computer_version: &str) -> std::io::Result<u16> {
+    let socket = UdpSocket::bind((ip, 0))?;
     let port = socket.local_addr()?.port();
     let v2 = computer_version.trim().parse::<u8>().is_ok_and(|v| v >= 2);
     let bridge = Arc::new(Bridge { socket, out: Mutex::new(accessory.try_clone()?), node: Mutex::new(None), heard: Mutex::new(Instant::now()), v2, open: std::sync::atomic::AtomicBool::new(true) });

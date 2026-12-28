@@ -157,7 +157,7 @@ Kirigami.ApplicationWindow {
     function statusLine(d) {
         let text;
         if (!d.trusted) text = t("Nearby · Not paired");
-        else if (d.connected) text = d.usb ? t("Connected by USB") : d.away ? t("Connected away from home") : t("Connected");
+        else if (d.connected) text = d.usb ? t("Connected by USB") : d.bluetooth ? t("Connected by Bluetooth") : d.away ? t("Connected away from home") : t("Connected");
         else text = d.nearby ? t("Nearby") : t("Not nearby");
         const b = (d.connected || d.nearby) ? d.battery : null;
         if (b) text += " · " + (b.charging ? t("{level}%, charging", { level: b.level }) : `${b.level}%`);
@@ -189,7 +189,7 @@ Kirigami.ApplicationWindow {
     // "Direct link", "Over the internet": the way a transfer goes
     function routeText(r) {
         if (r.setting_up) return t("Setting up a direct link…");
-        const way = { usb: t("USB cable"), direct: t("Direct link"), lan: t("Same network"), away: t("Over the internet") }[r.route] ?? "";
+        const way = { usb: t("USB cable"), bluetooth: t("Bluetooth"), direct: t("Direct link"), lan: t("Same network"), away: t("Over the internet") }[r.route] ?? "";
         return r.why ? `${way} · ${t("No direct link: {why}", { why: r.why })}` : way;
     }
 

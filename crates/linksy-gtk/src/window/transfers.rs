@@ -31,6 +31,7 @@ pub(super) enum Route {
     Wifi,
     Away,
     Usb,
+    Bluetooth,
     DirectSetup,
     Direct,
 }
@@ -471,6 +472,7 @@ fn route_pill(route: Route) -> gtk::Box {
         Route::Direct => ("thunderbolt-symbolic", t!("Wi-Fi Direct")),
         Route::DirectSetup => ("network-wireless-acquiring-symbolic", t!("Setting up Wi-Fi Direct")),
         Route::Usb => ("drive-harddisk-usb-symbolic", t!("USB cable")),
+        Route::Bluetooth => ("bluetooth-active-symbolic", t!("Bluetooth")),
         Route::Away => ("web-browser-symbolic", t!("Away from home")),
         Route::Wifi => ("network-wireless-symbolic", t!("Same Wi-Fi")),
     };

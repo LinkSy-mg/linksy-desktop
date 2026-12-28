@@ -469,7 +469,7 @@ async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>
     let local = udp.local_addr().map_err(|e| e.to_string())?.port();
     cables.lock().unwrap().insert(local, key.to_string());
     let _carrying = Carrying { cables, node, port: local };
-    Ok(carry(usb_rx, usb_tx, &udp).await)
+    Ok(carry("USB link", usb_rx, usb_tx, &udp).await)
 }
 
 /// A cable's bridge while it carries. However it stops (pulled out, or the phone let go),
@@ -491,7 +491,7 @@ impl Drop for Carrying<'_> {
 
 /// The cable towards the phone: writes are buffered into USB transfers, and each batch ends
 /// on a short or empty packet so the phone's read returns at once.
-trait CableOut: AsyncWrite + Unpin {
+pub(crate) trait CableOut: AsyncWrite + Unpin {
     fn end(&mut self);
 }
 
@@ -503,7 +503,7 @@ impl CableOut for nusb::io::EndpointWrite<Bulk> {
 
 /// Move packets between the cable and `udp` (connected to this node) until either side
 /// stops, or a phone that speaks version 2 goes quiet.
-async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
+pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     // How much crossed each way, for the log: a cable where nothing comes back from the
     // phone means the phone app never opened its side.
@@ -525,13 +525,13 @@ async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, ud
                 match frame {
                     Frame::Data(packet) => {
                         if from_phone.fetch_add(1, Relaxed) == 0 {
-                            info!("USB link: first packet from the phone");
+                            info!("{name}: first packet from the phone");
                         }
                         // The node may be busy; a lost packet is QUIC's to resend.
                         let _ = udp.send(&packet).await;
                     }
                     Frame::Hello { version } => {
-                        info!("USB link: the phone speaks version {version}");
+                        info!("{name}: the phone speaks version {version}");
                         v2.store(true, Relaxed);
                     }
                     Frame::Ping(t) => {
@@ -553,7 +553,7 @@ async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, ud
                 got = udp.recv(&mut buf) => {
                     let len = got?;
                     if to_phone.fetch_add(1, Relaxed) == 0 {
-                        info!("USB link: first packet to the phone");
+                        info!("{name}: first packet to the phone");
                     }
                     cable::encode(&Frame::Data(buf[..len].to_vec()), &mut bytes);
                     // What's already waiting goes in the same batch
@@ -567,7 +567,7 @@ async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, ud
                         continue;
                     }
                     if heard.lock().unwrap().elapsed() > cable::SILENT_FOR {
-                        warn!("USB link: the phone went quiet");
+                        warn!("{name}: the phone went quiet");
                         return Err(std::io::ErrorKind::TimedOut.into());
                     }
                     cable::encode(&Frame::Ping(started.elapsed().as_millis() as u64), &mut bytes);
@@ -582,12 +582,12 @@ async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, ud
         r = node_to_phone => r,
     };
     let from_phone = from_phone.into_inner();
-    info!("USB link: {from_phone} packets from the phone, {} to it", to_phone.into_inner());
+    info!("{name}: {from_phone} packets from the phone, {} to it", to_phone.into_inner());
     // Unplugged (or the app let go of the accessory) is the normal end.
     if let Err(e) = ended
         && !matches!(e.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset)
     {
-        debug!("USB link: {e}");
+        debug!("{name}: {e}");
     }
     from_phone
 }
@@ -595,7 +595,7 @@ async fn carry(mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, ud
 /// The bridge port a connection from `addr` comes through, if it comes over a cable. The
 /// node listens on [::], so loopback shows as ::ffff:127.0.0.1.
 fn cable_port(addr: SocketAddr) -> Option<u16> {
-    addr.ip().to_canonical().is_loopback().then_some(addr.port())
+    (addr.ip().to_canonical() == std::net::IpAddr::V4(Ipv4Addr::LOCALHOST)).then_some(addr.port())
 }
 
 /// Which plugged-in phone (key, name) is the one asked for: the one its cable connection
@@ -700,15 +700,11 @@ mod tests {
     fn a_cable_connection_is_known_however_its_address_is_written() {
         assert_eq!(cable_port("[::ffff:127.0.0.1]:50372".parse().unwrap()), Some(50372));
         assert_eq!(cable_port("127.0.0.1:50372".parse().unwrap()), Some(50372));
-        assert_eq!(cable_port("[::1]:7".parse().unwrap()), Some(7));
+        assert_eq!(cable_port("127.0.0.3:7".parse().unwrap()), None, "a Bluetooth bridge");
         assert_eq!(cable_port("[::ffff:192.168.1.5]:47200".parse().unwrap()), None);
     }
 
     impl CableOut for tokio::io::WriteHalf<tokio::io::DuplexStream> {
-        fn end(&mut self) {}
-    }
-
-    impl CableOut for tokio::net::unix::OwnedWriteHalf {
         fn end(&mut self) {}
     }
 
@@ -772,7 +768,7 @@ mod tests {
         pc_udp.connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
         tokio::spawn(async move {
             let (rx, tx) = tokio::io::split(pc_end);
-            carry(rx, tx, &pc_udp).await;
+            carry("test", rx, tx, &pc_udp).await;
         });
         let phone_udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let phone_port = phone_udp.local_addr().unwrap().port();
@@ -826,6 +822,51 @@ mod tests {
         assert_eq!(got, "over the cable");
     }
 
+    /// The phone app's Bluetooth bridge and the computer's, over a socket pair in the
+    /// radio's place: pairing and traffic cross, the link is known as Bluetooth, and what
+    /// is too big for it is refused.
+    #[tokio::test]
+    async fn pairing_and_traffic_cross_bluetooth() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pc, phone) = (node(dir.path(), "pc").await, node(dir.path(), "phone").await);
+        answer_yes(&pc);
+        answer_yes(&phone);
+        let (pc_end, phone_end) = std::os::unix::net::UnixStream::pair().unwrap();
+        tokio::spawn(crate::bluetooth::bridge(pc_end.into(), pc.clone()));
+        let port = linksy_core::cable::phone_bridge_bluetooth(std::fs::File::from(std::os::fd::OwnedFd::from(phone_end))).unwrap();
+
+        let mut events = phone.subscribe();
+        pc.open_pairing();
+        phone.pair(SocketAddr::from((linksy_core::cable::BLUETOOTH_IP, port))).await.unwrap();
+        let id = phone.info().id;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !pc.devices().iter().any(|d| d.device.id == id && d.connected && d.bluetooth && !d.usb) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the computer never saw Bluetooth");
+
+        let pc_id = pc.info().id;
+        pc.send_clipboard(&id, "over Bluetooth").await.unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(Event::Clipboard { from, text }) = events.recv().await
+                    && from.id == pc_id
+                {
+                    return text;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(got, "over Bluetooth");
+
+        for kind in [linksy_core::SessionKind::Camera, linksy_core::SessionKind::Screen] {
+            assert!(matches!(pc.request_session(&id, kind).await, Err(linksy_core::Error::NeedsWifi)), "{kind:?}");
+        }
+    }
+
     /// The phone app's own bridge (`linksy_core::cable::phone_bridge`, version 2) over a real
     /// two-way pipe: the hello, keepalives and QUIC all cross, and the computer sees the cable.
     #[tokio::test]
@@ -844,7 +885,7 @@ mod tests {
         let (rx, tx) = tokio::net::UnixStream::from_std(pc_end).unwrap().into_split();
         let pc_udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         pc_udp.connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
-        tokio::spawn(async move { carry(rx, tx, &pc_udp).await });
+        tokio::spawn(async move { carry("test", rx, tx, &pc_udp).await });
         let accessory = std::fs::File::from(std::os::fd::OwnedFd::from(phone_end));
         let bridge_port = cable::phone_bridge(accessory, cable::ACCESSORY_VERSION).unwrap();
 
@@ -897,7 +938,7 @@ mod tests {
             let local = pc_udp.local_addr().unwrap().port();
             c2.lock().unwrap().insert(local, "phone".into());
             let _carrying = Carrying { cables: &c2, node: &pc2, port: local };
-            carry(rx, tx, &pc_udp).await
+            carry("test", rx, tx, &pc_udp).await
         });
         let accessory = std::fs::File::from(std::os::fd::OwnedFd::from(phone_end));
         let bridge_port = cable::phone_bridge(accessory, cable::ACCESSORY_VERSION).unwrap();
@@ -937,7 +978,7 @@ mod tests {
             let mut buf = vec![0u8; 4096];
             while phone_end.read(&mut buf).await.is_ok_and(|n| n > 0) {}
         });
-        let ended = tokio::time::timeout(Duration::from_secs(10), carry(rx, tx, &pc_udp)).await;
+        let ended = tokio::time::timeout(Duration::from_secs(10), carry("test", rx, tx, &pc_udp)).await;
         assert!(ended.is_ok(), "still waiting after 10 s");
         assert!(started.elapsed() >= cable::SILENT_FOR, "let go too early");
     }

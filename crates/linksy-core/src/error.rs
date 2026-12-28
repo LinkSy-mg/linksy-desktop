@@ -43,6 +43,9 @@ pub enum Error {
     /// its user said so for this device.
     #[error("the other device allows this only on the same network. To use it from away, open Linksy on that device and turn on Allow Everything From Away for this one")]
     NotFromAway,
+    /// Video and sound don't fit through Bluetooth.
+    #[error("Bluetooth is too slow for this. Put both on the same Wi-Fi, or use the USB cable")]
+    NeedsWifi,
     /// A terminal turned down, with why (`off`, `code`, `locked`).
     #[error("terminal refused: {reason}")]
     Refused { reason: String, tries_left: Option<u32> },

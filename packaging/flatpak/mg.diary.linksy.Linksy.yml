@@ -34,6 +34,8 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Big transfers over a phone's Wi-Fi Direct link, joined with NetworkManager.
   - --system-talk-name=org.freedesktop.NetworkManager
+  # Phones connect over Bluetooth to a service Linksy registers with BlueZ
+  - --system-talk-name=org.bluez
   # What the packages do outside a sandbox, through flatpak-spawn --host: the terminal for
   # phones, Finish Setup (the camera driver, the USB cable, the firewall, with the
   # computer's own password prompt), starting at login, Update Now, Send with Linksy in

@@ -4,6 +4,8 @@
 
 #[cfg(target_os = "linux")]
 mod bus;
+#[cfg(target_os = "linux")]
+mod bluetooth;
 mod clipboard;
 mod codes;
 #[cfg(target_os = "linux")]
@@ -314,6 +316,8 @@ async fn run() -> ExitCode {
         let _ = usb::USB.set(usb.clone());
         tokio::spawn(usb.run());
     }
+    #[cfg(target_os = "linux")]
+    tokio::spawn(bluetooth::run(node.clone()));
     // Terminals for phones (from the Flatpak, the computer's own shell: linksy-host)
     #[cfg(target_os = "linux")]
     {

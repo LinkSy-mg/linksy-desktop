@@ -18,6 +18,7 @@ ColumnLayout {
     readonly property var route: {
         if (peer in app.direct) return app.direct[peer] ? "direct" : "setup";
         if (device?.usb) return "usb";
+        if (device?.bluetooth) return "bluetooth";
         if (device?.away) return "away";
         return "wifi";
     }
@@ -242,7 +243,7 @@ ColumnLayout {
                                     color: routeBox.blue ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
                                 }
                                 QQC2.Label {
-                                    text: ({ direct: page.app.t("Wi-Fi Direct"), setup: page.app.t("Setting up Wi-Fi Direct"), usb: page.app.t("USB cable"), away: page.app.t("Away from home") })[page.route] ?? page.app.t("Same Wi-Fi")
+                                    text: ({ direct: page.app.t("Wi-Fi Direct"), setup: page.app.t("Setting up Wi-Fi Direct"), usb: page.app.t("USB cable"), bluetooth: page.app.t("Bluetooth"), away: page.app.t("Away from home") })[page.route] ?? page.app.t("Same Wi-Fi")
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     color: routeBox.blue ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor

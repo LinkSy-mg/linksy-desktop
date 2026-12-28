@@ -184,6 +184,7 @@ async fn run(c: &Client, cmd: &str, rest: &[String]) -> Result<(), String> {
             for d in devices {
                 let state = match (d.trusted, d.connected, d.nearby) {
                     (true, true, _) if d.usb => "connected by USB",
+                    (true, true, _) if d.bluetooth => "connected by Bluetooth",
                     (true, true, _) if d.away => "connected away from home",
                     (true, true, _) => "connected",
                     (true, false, true) => "paired · nearby",

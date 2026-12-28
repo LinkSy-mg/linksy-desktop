@@ -15,6 +15,8 @@ use crate::node::Link;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
+    /// Bluetooth.
+    Bluetooth,
     /// Through the internet, by Linksy's relay.
     Away,
     /// The same network.
@@ -28,6 +30,7 @@ pub enum Route {
 impl From<Link> for Route {
     fn from(link: Link) -> Self {
         match link {
+            Link::Bluetooth => Route::Bluetooth,
             Link::Away => Route::Away,
             Link::Lan => Route::Lan,
             Link::Usb => Route::Usb,
@@ -78,6 +81,8 @@ pub const USUAL_LAN: f64 = 20e6;
 pub const USUAL_AWAY: f64 = 3e6;
 pub const USUAL_DIRECT: f64 = 75e6;
 pub const USUAL_USB: f64 = 30e6;
+/// Classic Bluetooth, as RFCOMM carries it in practice.
+pub const USUAL_BLUETOOTH: f64 = 150e3;
 /// Seconds a direct link takes to come up when none has yet.
 pub const USUAL_SETUP: f64 = 10.0;
 
@@ -95,6 +100,7 @@ pub struct Rates {
     away: Option<f64>,
     direct: Option<f64>,
     usb: Option<f64>,
+    bluetooth: Option<f64>,
     /// Seconds from asking for a direct link to having it.
     setup: Option<f64>,
 }
@@ -111,6 +117,7 @@ impl Rates {
             Route::Lan => self.lan.unwrap_or(USUAL_LAN),
             Route::Direct => self.direct.unwrap_or(USUAL_DIRECT),
             Route::Usb => self.usb.unwrap_or(USUAL_USB),
+            Route::Bluetooth => self.bluetooth.unwrap_or(USUAL_BLUETOOTH),
         }
     }
 
@@ -129,6 +136,7 @@ impl Rates {
             Route::Lan => &mut self.lan,
             Route::Direct => &mut self.direct,
             Route::Usb => &mut self.usb,
+            Route::Bluetooth => &mut self.bluetooth,
         };
         *slot = Some(blend(*slot, bytes as f64 / secs));
     }
