@@ -2,6 +2,21 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Added
+- **Bluetooth, the computer's side.** With no network in common, a phone paired with this
+  computer in the system's Bluetooth settings can reach Linksy over Bluetooth, for
+  notifications, the clipboard and the other light things; files go, slowly. Screens, the
+  camera and the microphone need Wi-Fi or the cable, and Wi-Fi or the cable take over by
+  themselves. **It needs a Linksy for Android that connects this way, which is not out
+  yet,** and it has not been tried over a real radio.
+- **Deck themes of your own.** On a phone's deck page, in both apps, Your Themes starts from
+  one of the five looks and changes its colours, corners, border, texture and type. With the
+  deck open on the phone, you see it there while you make it. Kept themes are in the deck's
+  Theme on the phone (Linksy for Android 0.3.12 or later; an older one shows the look the
+  theme is based on).
+
 ## 0.20.1
 
 ### Fixed

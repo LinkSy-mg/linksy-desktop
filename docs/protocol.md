@@ -33,8 +33,8 @@ Decisions already made with the owner:
 
 ## 2. Feature status
 
-Desktop column: Linksy for Linux 0.12.4. Android column: the phone's `docs/android-app.md`
-(LinkSy-mg/linksy-mobile, phone 0.3.4, 2026-11-05). "Not possible" rows are hidden by the
+Desktop column: Linksy for Linux 0.20.1. Android column: Linksy for Android 0.3.13 and the
+phone's `docs/android-app.md` (LinkSy-mg/linksy-mobile), checked 2026-12-28. "Not possible" rows are hidden by the
 desktop for Android phones (see §4.10). Work that is on main but not in a
 release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`.
 
@@ -65,10 +65,10 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Gallery: the phone's photos page by page | Done (0.12.1) | Done (0.3.3) | `gallery` stream, thumbnails, `send` (§4.18) |
 | Deck: the phone as buttons for the computer | Done (0.12.1) | Done (0.3.3) | `deck_open`, `deck_actions`, `deck_run` (§4.19) |
 | Deck layouts made on the computer | Done (0.12.1) | Done (0.3.3) | `deck_layout`, feature `deck_layout` (§4.20) |
-| Deck edited on the phone, saved to the computer; custom themes and commands | Building (0.14.0) | Editor done (0.3.5), saving and themes to do | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
+| Deck edited on the phone, saved to the computer; custom themes and commands | Done (0.14.0); themes made in the apps on main, not released | Done (0.3.12) | `deck_layout_save`, `deck_layout_refused`, `deck_theme_draft`, features `deck_layout_save`, `deck_themes` (§4.26) |
 | Deck gauges: CPU, memory, disk, battery, temperature, network, uptime | Done (0.18.0) | Done (0.3.12) | `deck_stats`, tile kind `stat`, feature `deck_stats` (§4.28) |
 | Images/files on the clipboard | Done | Done | offer with `"clipboard":true` (§4.5) |
-| Clipboard sync: a switch per device on the computer | Done (0.20.0); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). To do: follow the computer's switch, a tile | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
+| Clipboard sync: a switch per device on the computer | Done (0.20.0); hears copies on KDE Plasma, Hyprland, Sway, niri, X11 and, through XWayland, GNOME | Takes the computer's text; sends its own when Linksy comes to the front ("Send what you copy"). Following the computer's switch and a tile are written for 0.3.14 | `clipboard`, `clipboard_watch` both ways, feature `clipboard_sync` (§4.29) |
 | Phone as microphone | Done | Done | session `microphone`, raw PCM (§4.8) |
 | USB cable (no Wi-Fi, lower latency) | Done (cable v2, 0.11.0) | Works on some phones, not yet every one | Android Open Accessory + UDP bridge (§4.11); a Samsung A05 connects since phone 0.3.3 but lags (releases#8); the plan to make it work everywhere is in `ROADMAP.md` |
 | Camera controls from the computer | Done | Done | §4.8; docs/android-app.md §2.8 |
@@ -79,16 +79,16 @@ release yet says so in its row. What's still ahead, in order, is in `ROADMAP.md`
 | Terminal on the computer, from the phone | Done (0.7.0) | Done (0.2.0), hard to use (mobile#2) | session `terminal`, code set on the computer (§4.15) |
 | Direct link (Wi-Fi Direct) for big transfers | Done (0.9.9) | Done (0.2.8); between two phones 0.2.9 | phone hosts, computer joins with NetworkManager (§4.17); full speed only when both pick the same channel (`ROADMAP.md`) |
 | Choose Screen (see another monitor) | Done (0.9.11) | Done (0.2.12) | `choose` in `session_request` (§4.8) |
-| Turn on the Inbox or Gallery from the computer | On main (not released) | Built, waits for the core pin that has it | `turn_on` (§4.21) |
-| Phone to phone: the route, a check before sending, apps | On main (not released) | In progress | §4.22 |
-| Position and seeking of the computer's players | On main (not released) | Nothing to do | the computer counts a browser's position itself and seeks exactly (§4.5) |
-| Snap: take a photo on the phone, it lands on the computer | Done on branch `phone-work` (§4.23) | Built, not published | an ordinary file transfer, then `clipboard_file` where the computer announces it; "Snap from Phone" sends `snap_request` |
-| Copy to Computer (text from the phone's text menu) | Receives `clipboard` as before | Built, not published | to confirm against the phone's messages once they are published |
-| A USB button on the phone | Done (0.9) | Built, not published | `usb_plugged`, `usb_connect` (§4.11); mobile#11 |
-| Connection Doctor | Done on branch `phone-work` | Its half built, not published | the computer checks its firewall, a VPN, a phone on another network or not answering, and the cable; no new messages |
-| The phone's controls on the computer (volumes, ringer, Do Not Disturb, flashlight) | Done on branch `phone-work`: core, service, `linksy controls`, a Sound and Silence section on the phone's page in both apps, Keep Do Not Disturb in Sync (§4.24) | To do | `controls_watch`, `controls_state`, `controls_set`, `controls_refused`; feature `phone_controls` |
-| This computer's notifications on the phone | Done on branch `phone-work`: a switch per phone in both apps, `linksy forward` (§4.25) | To do | `computer_notification`; feature `computer_notifications` |
-| Bluetooth (presence and a link) | Planned | Planned | `ROADMAP.md`; not started |
+| Turn on the Inbox or Gallery from the computer | Done (0.13.0) | Done (0.3.5) | `turn_on` (§4.21) |
+| Phone to phone: the route, a check before sending, apps | Done (0.13.0) | Done (0.3.5); a large transfer across a network change is not measured | §4.22 |
+| Position and seeking of the computer's players | Done (0.13.0) | Nothing to do | the computer counts a browser's position itself and seeks exactly (§4.5) |
+| Snap: take a photo on the phone, it lands on the computer | Done (0.13.0, §4.23) | Done (0.3.5) | an ordinary file transfer, then `clipboard_file` where the computer announces it; "Snap from Phone" sends `snap_request` |
+| Copy to Computer (text from the phone's text menu) | Receives `clipboard` as before | Done (0.3.5) | |
+| A USB button on the phone | Done (0.9) | Done (0.3.5) | `usb_plugged`, `usb_connect` (§4.11); mobile#11 |
+| Connection Doctor | Done (0.13.0) | Done (0.3.5) | the computer checks its firewall, a VPN, a phone on another network or not answering, and the cable; no new messages |
+| The phone's controls on the computer (volumes, ringer, Do Not Disturb, flashlight) | Done (0.13.0): `linksy controls`, a Sound and Silence section on the phone's page in both apps, Keep Do Not Disturb in Sync (§4.24) | Done (0.3.5) | `controls_watch`, `controls_state`, `controls_set`, `controls_refused`; feature `phone_controls` |
+| This computer's notifications on the phone | Done (0.13.0): a switch per phone in both apps, `linksy forward` (§4.25) | Done (0.3.5) | `computer_notification`; feature `computer_notifications` |
+| Bluetooth (presence and a link) | The link is on main, not released; no presence (§4.30) | To do | the cable's framing over an RFCOMM service; not tried over a radio |
 
 ## 3. How to build the phone app (recommendation)
 
@@ -2391,6 +2391,27 @@ device → computer {"type":"clipboard_watch","on":true}   // an ask: only answe
   `linksyd/src/clipboard.rs` and `clipboard/x11.rs`; the switches are in
   `<data dir>/clipboard.json`.
 
+### 4.30 Bluetooth: the cable's framing over a serial socket
+
+For when there is no network in common. The computer registers a serial-port service with
+BlueZ: UUID `6c696e6b-7379-4d47-9a10-426c75650001`, RFCOMM channel 22, authentication
+required, so only a device bonded in the system's Bluetooth settings connects.
+
+What crosses the socket is exactly the cable's version 2 (§4.11): Linksy's QUIC packets,
+each behind its length, with the hello, keepalives and close. Pairing, encryption and
+everything above are unchanged.
+
+**The phone:** connect with `createRfcommSocketToServiceRecord(UUID)` to a bonded computer
+(`BLUETOOTH_CONNECT`). Make a socket pair (`ParcelFileDescriptor.createSocketPair`), copy
+bytes both ways between one end and the `BluetoothSocket`, and give the other end's detached
+fd to `linksy_core::cable::phone_bridge_bluetooth`, which returns a port. The node connects
+to `127.0.0.3:port`: that address, not `127.0.0.1`, is what marks the link as Bluetooth on
+both ends. Close all of it when either side ends.
+
+**The link** ranks below every other, so a network or cable connection replaces it. Screen,
+control, display, camera and microphone sessions are refused on it (decline reason
+`bluetooth`). Files are allowed and slow.
+
 ## 5. Core API the app would call (`linksy_core::Node`)
 
 ```text
@@ -3021,3 +3042,10 @@ robust against any encoder (GPU ones may slice too):
   to-do: keep the computer's `clipboard_watch` and, while it is on, send the phone's
   clipboard when Linksy comes to the front, from the text menu and from a tile; take the
   computer's text without a snack bar.
+- 2026-12-28, desktop: deck themes are made in both apps (§4.26): a "Your Themes" section on
+  a phone's deck page, each change sent as a `deck_theme_draft` while it is made, and
+  `deck_theme_draft` `null` when the editor closes. Removing a theme gives the layouts that
+  named it its `base` and a new `version`. Nothing new on the wire and nothing for the phone
+  to do.
+- 2026-12-28, desktop: Bluetooth (§4.30). Phone to-do: connect to the computer's service and
+  hand the bytes to the core.

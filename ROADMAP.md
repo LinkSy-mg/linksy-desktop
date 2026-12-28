@@ -37,7 +37,7 @@ feature, feature by feature, is `docs/protocol.md` §2.
 | The phone's notifications on the computer, with reply; the Messages page and copied codes | 0.11.4 | 0.3.2 |
 | **The Inbox**: other notifications, earlier messages, replies after the notification | 0.12.1 | 0.3.3 |
 | **The Gallery**: the phone's photos and videos, page by page | 0.12.1 | 0.3.3 |
-| **The Deck**: the phone as buttons for the computer; the computer decides what it may run (0.12.1), your own commands with groups, icons and switches, and layouts saved from the phone's own editor (0.14.0) | 0.14.0 | 0.3.5, saving to do |
+| **The Deck**: the phone as buttons for the computer; the computer decides what it may run (0.12.1), your own commands with groups, icons and switches, and layouts saved from the phone's own editor (0.14.0) | 0.14.0 | 0.3.5, saving 0.3.12 |
 | Snap from Phone, the Connection Doctor ("Why Can't I See My Phone?"), a phone's volumes, ringer, Do Not Disturb and flashlight on its page | 0.13.0 | 0.3.5 |
 | This computer's notifications on the phone, the phone's sound with its screen, screens at up to 60 fps, the Inbox and Gallery turned on from the computer | 0.13.0 | 0.3.5 |
 | Phone to phone: the route a transfer takes, a check before sending, sending apps | 0.13.0 | 0.3.5 |
@@ -45,6 +45,7 @@ feature, feature by feature, is `docs/protocol.md` §2.
 | `linksy doctor` checks what the camera, microphone and screens need and tries them; Finish Setup checks every piece they use | 0.14.1, 0.15.0 | |
 | Away from home carries files through the relay when there is no direct path, at a speed shared between the devices sending | the relay, November 2026 | nothing to do |
 | **Handover**: one keyboard and mouse for two computers, switched with both Ctrl keys | 0.17.0 | |
+| **Deck themes** made on the computer and shown on the phone while they're made | on main, not released | 0.3.12 |
 | Gauges on the deck: the computer's CPU, memory, disk, battery and more as tiles | 0.18.0 | 0.3.12 |
 | A security pass: pairing answered only while Add a Device is open, limits on what a phone can ask of the computer, texts kept off the relay | 0.19.0, 0.19.1 | 0.3.13 |
 | A phone's own texts in the Inbox, with their one-time codes | 0.19.1, 0.20.0 | 0.3.13 (the "sms" build) |
@@ -66,7 +67,7 @@ The computer's side of everything below is released. What is left is on the phon
 - **60 fps** screens: decoding and display are in 0.3.5; the first measurements on phones are not in yet.
 
 On the computer, next:
-- **Deck themes**: your own looks, made on the computer and tried live on the phone (§4.26).
+- **Release the deck theme editor**, after a try with a real phone.
 
 Not done, and why: datagrams for video and the pointer, BBR over the internet and a bitrate that follows the link while it runs (each needs measuring on a real link first); transfers with no shared network and Bluetooth (the first needs the computer to host a hotspot, which cuts its own Wi-Fi; the second needs a phone); the Wi-Fi Direct speed measurement (needs a phone).
 
@@ -121,8 +122,8 @@ one Wi-Fi chip keeps hopping between the two.
 - **Done when:** a big transfer runs at full speed whatever channel the router uses.
 
 ### Lower latency on every connection — L
-Linksy connects five ways: the local network, directly over the internet, through the
-relay, over Bluetooth and over the cable. Each gets measured and tuned, so screens, the
+Linksy connects four ways: the local network, directly over the internet, through the
+relay and over the cable (Bluetooth is planned, below). Each gets measured and tuned, so screens, the
 touchpad and the webcam feel immediate.
 - **Measure:** round-trip time, frame delay (captured to shown) and input delay for each
   way, written down so each release can compare.
@@ -229,6 +230,8 @@ offices): the phone and the computer make their own link.
   at Wi-Fi speed, and the computer is back on its usual Wi-Fi afterwards.
 
 ### Bluetooth — L
+- **Computer (done on main, not released):** the link itself (§4.30). Bluetooth LE presence is not built.
+- **Phone (to do):** connect to it. Then try both over a real radio.
 - **Transport:** Linksy's connection over Bluetooth (L2CAP channels; RFCOMM where they're
   missing) when there's no shared network. Same pairing, same encryption: only the carrier
   changes. Bluetooth is slow, so it carries the light features (notifications, texts,
@@ -269,9 +272,9 @@ phone, where it is touched. The computer decides what the phone may run.
   the phone saves never turns one on: what its tiles need that is off shows as asked for,
   with a notification to allow it. The computer keeps each phone's layouts (§4.26). Done in
   0.14.0; the GTK editor of 0.12.1 is gone.
-- **Phone (edits and draws it):** the editor is done (0.3.5); saving to the computer
-  (`deck_layout_save`) and custom themes (`deck_themes`) are to do on the phone.
-- **Themes (next, desktop):** your own looks, made on the computer from one of the five and
+- **Phone (done, 0.3.12):** the editor (0.3.5), saving to the computer (`deck_layout_save`) and
+  custom themes (`deck_themes`).
+- **Themes (done on main, not released):** your own looks, made on the computer from one of the five and
   shown live on the phone before they're kept (§4.26, `deck_theme_draft`).
 - **Done when:** a deck is arranged on the phone, saved to the computer, and every tile
   works; an action turned off on the computer stops at once, and one the phone asks for
@@ -302,12 +305,13 @@ what's playing and where.
 
 - **Controlling the phone's screen without the cable.** It needs an accessibility service,
   which a sideloaded app can't have. Over the cable it works already.
-- **Texting from the computer through SMS permissions.** The same block applies. Texts reach
-  the computer as the phone's notifications, with Reply.
+- **SMS permissions in the normal Android app.** Android blocks apps that have them in places,
+  so texts reach the computer as the phone's notifications, with Reply. A separate "sms" build
+  (0.3.13) has them, for the whole history.
 - **Reading the phone's clipboard in the background.** Android lets only the app in front,
   or the keyboard, read it. What is copied on the phone goes when Linksy is opened, or with
   one tap.
-- The caller's name, browsing the phone's whole storage, Windows and macOS, and unlocking the
+- The caller's name, Windows and macOS, and unlocking the
   computer from the phone.
 
 After the features above, Linksy is complete and everything after that is fixing: fixes,
