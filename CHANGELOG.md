@@ -2,6 +2,18 @@
 
 Linksy for Linux. Each version's section becomes its release notes.
 
+## Unreleased
+
+### Fixed
+- **The USB cable comes back by itself.** When the phone's app let go of it, or stalled for a
+  few seconds, the computer stopped listening until you unplugged and plugged it in again. It
+  now opens it again, and also retries a cable it could not open.
+- A phone that stopped reading could leave its cable link stuck. It is now let go and reopened.
+- A phone that opened the cable is no longer remembered as one that never answered.
+- **Bluetooth** waits 20 seconds of silence instead of 5, since a radio pauses; lets go when
+  the computer's Bluetooth says the phone left; and keeps one link per phone when it comes back.
+- An update to the library Linksy uses to talk to the system (RUSTSEC-2026-0724).
+
 ## 0.21.0
 
 ### Added
