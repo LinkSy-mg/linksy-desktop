@@ -20,6 +20,11 @@ pub const ACCESSORY_VERSION: &str = "2";
 /// How often a side that hears version 2 checks the cable, and how long it waits.
 pub const PING_EVERY: Duration = Duration::from_secs(1);
 pub const SILENT_FOR: Duration = Duration::from_secs(5);
+/// The same over Bluetooth, where the radio pauses for seconds (a scan, Wi-Fi sharing the
+/// antenna) and frequent pings keep it from resting. A link that really went is told by the
+/// socket. The ping stays under [`SILENT_FOR`] for a phone that still waits only that long.
+pub const BLUETOOTH_PING_EVERY: Duration = Duration::from_secs(2);
+pub const BLUETOOTH_SILENT_FOR: Duration = Duration::from_secs(20);
 
 const HELLO: u8 = 1;
 const PING: u8 = 2;
@@ -128,7 +133,7 @@ pub const BLUETOOTH_IP: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 3);
 /// socket pair whose other end the app pumps to and from its `BluetoothSocket`. The node
 /// dials `127.0.0.3:port`.
 pub fn phone_bridge_bluetooth(socket: std::fs::File) -> std::io::Result<u16> {
-    bridge_on(BLUETOOTH_IP, socket, ACCESSORY_VERSION)
+    bridge_on(BLUETOOTH_IP, socket, ACCESSORY_VERSION, BLUETOOTH_SILENT_FOR)
 }
 
 /// The phone's end of the cable (Android, docs/protocol.md §4.11): `accessory` is the
@@ -137,14 +142,14 @@ pub fn phone_bridge_bluetooth(socket: std::fs::File) -> std::io::Result<u16> {
 /// (`node.connect(127.0.0.1:port)`) and every datagram crosses the cable. Runs on threads of
 /// its own until the cable goes; returns the port.
 pub fn phone_bridge(accessory: std::fs::File, computer_version: &str) -> std::io::Result<u16> {
-    bridge_on(Ipv4Addr::LOCALHOST, accessory, computer_version)
+    bridge_on(Ipv4Addr::LOCALHOST, accessory, computer_version, SILENT_FOR)
 }
 
-fn bridge_on(ip: Ipv4Addr, accessory: std::fs::File, computer_version: &str) -> std::io::Result<u16> {
+fn bridge_on(ip: Ipv4Addr, accessory: std::fs::File, computer_version: &str, silent_for: Duration) -> std::io::Result<u16> {
     let socket = UdpSocket::bind((ip, 0))?;
     let port = socket.local_addr()?.port();
     let v2 = computer_version.trim().parse::<u8>().is_ok_and(|v| v >= 2);
-    let bridge = Arc::new(Bridge { socket, out: Mutex::new(accessory.try_clone()?), node: Mutex::new(None), heard: Mutex::new(Instant::now()), v2, open: std::sync::atomic::AtomicBool::new(true) });
+    let bridge = Arc::new(Bridge { socket, out: Mutex::new(accessory.try_clone()?), node: Mutex::new(None), heard: Mutex::new(Instant::now()), silent_for, v2, open: std::sync::atomic::AtomicBool::new(true) });
     if v2 {
         bridge.send(&[Frame::Hello { version: VERSION }])?;
     }
@@ -161,6 +166,7 @@ struct Bridge {
     /// The node, learned from its first datagram.
     node: Mutex<Option<SocketAddr>>,
     heard: Mutex<Instant>,
+    silent_for: Duration,
     v2: bool,
     open: std::sync::atomic::AtomicBool,
 }
@@ -218,7 +224,7 @@ impl Bridge {
         let mut buf = vec![0u8; 65_535];
         let _ = self.socket.set_read_timeout(Some(PING_EVERY));
         while self.is_open() {
-            if self.v2 && self.heard.lock().unwrap().elapsed() > SILENT_FOR {
+            if self.v2 && self.heard.lock().unwrap().elapsed() > self.silent_for {
                 break;
             }
             let (len, from) = match self.socket.recv_from(&mut buf) {
@@ -249,12 +255,38 @@ impl Bridge {
             let _ = self.send(&[Frame::Close]);
         }
         self.close();
+        self.hang_up();
+    }
+
+    /// Where the accessory's file is a socket pair (the app's), end it: the app sees it
+    /// and lets go, and the thread still reading wakes. On a real device file it does nothing.
+    fn hang_up(&self) {
+        #[cfg(unix)]
+        if let Ok(end) = self.out.lock().unwrap().try_clone() {
+            let _ = std::os::unix::net::UnixStream::from(std::os::fd::OwnedFd::from(end)).shutdown(std::net::Shutdown::Both);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The computer says goodbye over Bluetooth: the app's end of the socket pair ends, so
+    /// the app closes its radio socket instead of keeping a dead port.
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_bridge_hangs_up_on_the_app() {
+        use std::os::unix::net::UnixStream;
+        let (mut app, core) = UnixStream::pair().unwrap();
+        phone_bridge_bluetooth(std::fs::File::from(std::os::fd::OwnedFd::from(core))).unwrap();
+        let mut goodbye = Vec::new();
+        encode(&Frame::Close, &mut goodbye);
+        app.write_all(&goodbye).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut buf = [0u8; 256];
+        while app.read(&mut buf).expect("never hung up") > 0 {}
+    }
 
     fn frames_of(bytes: &[u8], cut: usize) -> Vec<Frame> {
         let mut d = Decoder::default();

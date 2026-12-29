@@ -322,30 +322,55 @@ impl Usb {
         });
     }
 
+    /// Carry an accessory for as long as it stays plugged in (unplugging ends this task).
+    /// The bridge stops when the phone's app lets go or goes quiet, and the app opens the
+    /// cable again on its own: without a new bridge only replugging brought it back.
+    async fn link(self, id: DeviceId, d: DeviceInfo, key: String) {
+        let mut failures = 0;
+        loop {
+            let started = std::time::Instant::now();
+            let opened = || self.set_state(id, UsbState::Accessory, None);
+            let ended = bridge(&d, &self.node, &self.cables, &self.unanswered, &key, opened).await;
+            let ran = started.elapsed();
+            let heard = matches!(ended, Ok(n) if n > 0);
+            match ended {
+                Ok(0) => {
+                    info!("USB link ended: the phone app never answered");
+                    // Not when it only just began: that is a cable being pulled
+                    if ran >= Duration::from_secs(3) {
+                        self.unanswered.lock().unwrap().insert(key.clone());
+                    }
+                }
+                Ok(_) => info!("USB link ended"),
+                Err(e) => {
+                    if failures == 0 {
+                        warn!("USB link: {e}");
+                    } else {
+                        debug!("USB link: {e}");
+                    }
+                    self.set_state(id, UsbState::Failed, Some(e));
+                }
+            }
+            failures = if heard && ran >= Duration::from_secs(10) { 0 } else { failures + 1 };
+            tokio::time::sleep(reopen_after(failures)).await;
+        }
+    }
+
     fn plugged(self, d: DeviceInfo) {
         let key = key_of(&d);
         if d.vendor_id() == AOA_VENDOR && AOA_PRODUCTS.contains(&d.product_id()) {
+            let id = d.id();
+            // Reported twice (at startup, by the listing and by hotplug): one link
+            if self.links.lock().unwrap().contains_key(&id) {
+                return;
+            }
             // Most phones keep their serial in accessory mode: name it as before.
             let name = self.names.lock().unwrap().get(&key).cloned().unwrap_or_else(|| "Your phone".into());
-            let id = d.id();
             self.plugged.lock().unwrap().insert(id, (d.clone(), UsbPhone { key: key.clone(), name, state: UsbState::Accessory, error: None, auto: false }));
             self.tell_phones();
             self.probe(key.clone(), d.clone());
             let links = self.links.clone();
-            let link = tokio::spawn(async move {
-                match bridge(&d, &self.node, &self.cables, &key).await {
-                    Ok(0) => {
-                        info!("USB link ended: the phone app never answered");
-                        self.unanswered.lock().unwrap().insert(key);
-                    }
-                    Ok(_) => info!("USB link ended"),
-                    Err(e) => {
-                        warn!("USB link: {e}");
-                        self.set_state(id, UsbState::Failed, Some(e));
-                    }
-                }
-                self.links.lock().unwrap().remove(&id);
-            });
+            let link = tokio::spawn(self.clone().link(id, d, key));
             links.lock().unwrap().insert(id, link.abort_handle());
             return;
         }
@@ -378,6 +403,12 @@ impl Usb {
     fn has_phone(&self) -> bool {
         self.node.devices().iter().any(|d| d.trusted && d.device.os == "android")
     }
+}
+
+/// How long to wait before opening an accessory again, after `failures` links in a row
+/// that came to nothing.
+fn reopen_after(failures: u32) -> Duration {
+    Duration::from_secs(1 << failures.min(5)).min(Duration::from_secs(30))
 }
 
 /// A phone's key: its USB serial, which most phones keep in accessory mode.
@@ -452,7 +483,7 @@ fn denied(e: nusb::Error) -> String {
 /// Carry the phone's packets to this node and back until the cable is pulled, framed as
 /// `linksy_core::cable` says. Ends with how many packets came from the phone (none: its app
 /// never opened the cable).
-async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>>, key: &str) -> Result<u64, String> {
+async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>>, unanswered: &Mutex<std::collections::HashSet<String>>, key: &str, opened: impl FnOnce()) -> Result<u64, String> {
     let port = node.local_addr().map(|a| a.port()).unwrap_or(0);
     let dev = d.open().await.map_err(denied)?;
     let intf = dev.detach_and_claim_interface(0).await.map_err(|e| e.to_string())?;
@@ -469,7 +500,25 @@ async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>
     let local = udp.local_addr().map_err(|e| e.to_string())?.port();
     cables.lock().unwrap().insert(local, key.to_string());
     let _carrying = Carrying { cables, node, port: local };
-    Ok(carry("USB link", usb_rx, usb_tx, &udp).await)
+    opened();
+    let heard = Answered { heard: Default::default(), unanswered, key };
+    Ok(carry("USB link", CABLE_PACE, &heard.heard, usb_rx, usb_tx, &udp).await)
+}
+
+/// A phone that says something does take the cable, however its link ends later (an
+/// unplug aborts it, so this is done on drop).
+struct Answered<'a> {
+    heard: std::sync::atomic::AtomicBool,
+    unanswered: &'a Mutex<std::collections::HashSet<String>>,
+    key: &'a str,
+}
+
+impl Drop for Answered<'_> {
+    fn drop(&mut self) {
+        if *self.heard.get_mut() {
+            self.unanswered.lock().unwrap().remove(self.key);
+        }
+    }
 }
 
 /// A cable's bridge while it carries. However it stops (pulled out, or the phone let go),
@@ -501,14 +550,24 @@ impl CableOut for nusb::io::EndpointWrite<Bulk> {
     }
 }
 
+/// How often a link is checked, and how long a quiet phone is waited for.
+pub(crate) struct Pace {
+    pub ping_every: Duration,
+    pub silent_for: Duration,
+}
+
+const CABLE_PACE: Pace = Pace { ping_every: cable::PING_EVERY, silent_for: cable::SILENT_FOR };
+
 /// Move packets between the cable and `udp` (connected to this node) until either side
 /// stops, or a phone that speaks version 2 goes quiet.
-pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
+pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomic::AtomicBool, mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     // How much crossed each way, for the log: a cable where nothing comes back from the
     // phone means the phone app never opened its side.
     let (from_phone, to_phone) = (AtomicU64::new(0), AtomicU64::new(0));
     let v2 = AtomicBool::new(false);
+    // Whether a ping came back: without one, nothing sent here ever reached the app
+    let answered = AtomicBool::new(false);
     let heard = Mutex::new(std::time::Instant::now());
     let (answer, mut answers) = tokio::sync::mpsc::unbounded_channel::<Frame>();
     let phone_to_node = async {
@@ -522,6 +581,7 @@ pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut us
             *heard.lock().unwrap() = std::time::Instant::now();
             frames.push(&buf[..n]);
             while let Some(frame) = frames.next_frame() {
+                heard_phone.store(true, Relaxed);
                 match frame {
                     Frame::Data(packet) => {
                         if from_phone.fetch_add(1, Relaxed) == 0 {
@@ -537,6 +597,7 @@ pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut us
                     Frame::Ping(t) => {
                         let _ = answer.send(Frame::Pong(t));
                     }
+                    Frame::Pong(_) => answered.store(true, Relaxed),
                     Frame::Close => return Ok(()),
                     _ => {}
                 }
@@ -545,7 +606,7 @@ pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut us
     };
     let node_to_phone = async {
         let mut buf = vec![0u8; MAX_PACKET];
-        let mut tick = tokio::time::interval(cable::PING_EVERY);
+        let mut tick = tokio::time::interval(pace.ping_every);
         let started = std::time::Instant::now();
         loop {
             let mut bytes = Vec::with_capacity(cable::READ);
@@ -566,14 +627,20 @@ pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut us
                     if !v2.load(Relaxed) {
                         continue;
                     }
-                    if heard.lock().unwrap().elapsed() > cable::SILENT_FOR {
+                    if heard.lock().unwrap().elapsed() > pace.silent_for {
                         warn!("{name}: the phone went quiet");
                         return Err(std::io::ErrorKind::TimedOut.into());
                     }
                     cable::encode(&Frame::Ping(started.elapsed().as_millis() as u64), &mut bytes);
                 }
             }
-            usb_tx.write_all(&bytes).await?;
+            // A phone that stops reading would leave this write, and the check above, waiting
+            // for ever
+            let Ok(written) = tokio::time::timeout(pace.silent_for, usb_tx.write_all(&bytes)).await else {
+                warn!("{name}: the phone stopped reading");
+                return Err(std::io::ErrorKind::TimedOut.into());
+            };
+            written?;
             usb_tx.end();
         }
     };
@@ -583,13 +650,17 @@ pub(crate) async fn carry(name: &str, mut usb_rx: impl AsyncRead + Unpin, mut us
     };
     let from_phone = from_phone.into_inner();
     info!("{name}: {from_phone} packets from the phone, {} to it", to_phone.into_inner());
+    if v2.into_inner() && !answered.into_inner() {
+        warn!("{name}: the phone never answered: what this computer sent did not reach it");
+    }
     // Unplugged (or the app let go of the accessory) is the normal end.
     if let Err(e) = ended
         && !matches!(e.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset)
     {
         debug!("{name}: {e}");
     }
-    from_phone
+    // Any frame counts: a hello with no packet yet is an app that opened the cable
+    from_phone.max(u64::from(heard_phone.load(Relaxed)))
 }
 
 /// The bridge port a connection from `addr` comes through, if it comes over a cable. The
@@ -768,7 +839,7 @@ mod tests {
         pc_udp.connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
         tokio::spawn(async move {
             let (rx, tx) = tokio::io::split(pc_end);
-            carry("test", rx, tx, &pc_udp).await;
+            carry("test", CABLE_PACE, &Default::default(), rx, tx, &pc_udp).await;
         });
         let phone_udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let phone_port = phone_udp.local_addr().unwrap().port();
@@ -820,6 +891,26 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(got, "over the cable");
+    }
+
+    #[test]
+    fn a_dropped_cable_is_opened_again_soon_then_less_often() {
+        let waits: Vec<u64> = [0, 1, 2, 3, 5, 100].map(|n| reopen_after(n).as_secs()).into();
+        assert_eq!(waits, [1, 2, 4, 8, 30, 30]);
+    }
+
+    /// A phone that stays plugged in but stops reading: the write can't hold the link open.
+    #[tokio::test]
+    async fn a_phone_that_stops_reading_is_let_go() {
+        let (pc_end, _phone_end) = tokio::io::duplex(64);
+        let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let node = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        udp.connect(node.local_addr().unwrap()).await.unwrap();
+        node.send_to(&[1; 1000], udp.local_addr().unwrap()).await.unwrap();
+        let (rx, tx) = tokio::io::split(pc_end);
+        let pace = Pace { ping_every: Duration::from_millis(50), silent_for: Duration::from_millis(300) };
+        let ended = tokio::time::timeout(Duration::from_secs(5), carry("test", pace, &Default::default(), rx, tx, &udp)).await;
+        assert_eq!(ended.expect("the write held the link open"), 0);
     }
 
     /// The phone app's Bluetooth bridge and the computer's, over a socket pair in the
@@ -885,7 +976,7 @@ mod tests {
         let (rx, tx) = tokio::net::UnixStream::from_std(pc_end).unwrap().into_split();
         let pc_udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         pc_udp.connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
-        tokio::spawn(async move { carry("test", rx, tx, &pc_udp).await });
+        tokio::spawn(async move { carry("test", CABLE_PACE, &Default::default(), rx, tx, &pc_udp).await });
         let accessory = std::fs::File::from(std::os::fd::OwnedFd::from(phone_end));
         let bridge_port = cable::phone_bridge(accessory, cable::ACCESSORY_VERSION).unwrap();
 
@@ -938,7 +1029,7 @@ mod tests {
             let local = pc_udp.local_addr().unwrap().port();
             c2.lock().unwrap().insert(local, "phone".into());
             let _carrying = Carrying { cables: &c2, node: &pc2, port: local };
-            carry("test", rx, tx, &pc_udp).await
+            carry("test", CABLE_PACE, &Default::default(), rx, tx, &pc_udp).await
         });
         let accessory = std::fs::File::from(std::os::fd::OwnedFd::from(phone_end));
         let bridge_port = cable::phone_bridge(accessory, cable::ACCESSORY_VERSION).unwrap();
@@ -978,7 +1069,7 @@ mod tests {
             let mut buf = vec![0u8; 4096];
             while phone_end.read(&mut buf).await.is_ok_and(|n| n > 0) {}
         });
-        let ended = tokio::time::timeout(Duration::from_secs(10), carry("test", rx, tx, &pc_udp)).await;
+        let ended = tokio::time::timeout(Duration::from_secs(10), carry("test", CABLE_PACE, &Default::default(), rx, tx, &pc_udp)).await;
         assert!(ended.is_ok(), "still waiting after 10 s");
         assert!(started.elapsed() >= cable::SILENT_FOR, "let go too early");
     }
