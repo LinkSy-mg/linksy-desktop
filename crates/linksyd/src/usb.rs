@@ -327,10 +327,11 @@ impl Usb {
     /// cable again on its own: without a new bridge only replugging brought it back.
     async fn link(self, id: DeviceId, d: DeviceInfo, key: String) {
         let mut failures = 0;
+        let v2 = Default::default();
         loop {
             let started = std::time::Instant::now();
             let opened = || self.set_state(id, UsbState::Accessory, None);
-            let ended = bridge(&d, &self.node, &self.cables, &self.unanswered, &key, opened).await;
+            let ended = bridge(&d, &self.node, &self.cables, &self.unanswered, &key, &v2, opened).await;
             let ran = started.elapsed();
             let heard = matches!(ended, Ok(n) if n > 0);
             match ended {
@@ -359,6 +360,10 @@ impl Usb {
     fn plugged(self, d: DeviceInfo) {
         let key = key_of(&d);
         if d.vendor_id() == AOA_VENDOR && AOA_PRODUCTS.contains(&d.product_id()) {
+            // Audio only (2d02, 2d03): there is no accessory interface to carry anything
+            if matches!(d.product_id(), 0x2d02 | 0x2d03) {
+                return;
+            }
             let id = d.id();
             // Reported twice (at startup, by the listing and by hotplug): one link
             if self.links.lock().unwrap().contains_key(&id) {
@@ -483,7 +488,8 @@ fn denied(e: nusb::Error) -> String {
 /// Carry the phone's packets to this node and back until the cable is pulled, framed as
 /// `linksy_core::cable` says. Ends with how many packets came from the phone (none: its app
 /// never opened the cable).
-async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>>, unanswered: &Mutex<std::collections::HashSet<String>>, key: &str, opened: impl FnOnce()) -> Result<u64, String> {
+async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>>, unanswered: &Mutex<std::collections::HashSet<String>>, key: &str, v2: &std::sync::atomic::AtomicBool, opened: impl FnOnce()) -> Result<u64, String> {
+    use std::sync::atomic::Ordering::Relaxed;
     let port = node.local_addr().map(|a| a.port()).unwrap_or(0);
     let dev = d.open().await.map_err(denied)?;
     let intf = dev.detach_and_claim_interface(0).await.map_err(|e| e.to_string())?;
@@ -501,21 +507,25 @@ async fn bridge(d: &DeviceInfo, node: &Node, cables: &Mutex<HashMap<u16, String>
     cables.lock().unwrap().insert(local, key.to_string());
     let _carrying = Carrying { cables, node, port: local };
     opened();
-    let heard = Answered { heard: Default::default(), unanswered, key };
-    Ok(carry("USB link", CABLE_PACE, &heard.heard, usb_rx, usb_tx, &udp).await)
+    let answered = Answered { heard: Heard { v2: v2.load(Relaxed).into(), ..Default::default() }, v2, unanswered, key };
+    Ok(carry("USB link", CABLE_PACE, &answered.heard, usb_rx, usb_tx, &udp).await)
 }
 
 /// A phone that says something does take the cable, however its link ends later (an
 /// unplug aborts it, so this is done on drop).
 struct Answered<'a> {
-    heard: std::sync::atomic::AtomicBool,
+    heard: Heard,
+    /// Kept for the next bridge to this phone.
+    v2: &'a std::sync::atomic::AtomicBool,
     unanswered: &'a Mutex<std::collections::HashSet<String>>,
     key: &'a str,
 }
 
 impl Drop for Answered<'_> {
     fn drop(&mut self) {
-        if *self.heard.get_mut() {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.v2.store(*self.heard.v2.get_mut(), Relaxed);
+        if *self.heard.any.get_mut() {
             self.unanswered.lock().unwrap().remove(self.key);
         }
     }
@@ -550,6 +560,16 @@ impl CableOut for nusb::io::EndpointWrite<Bulk> {
     }
 }
 
+/// What the phone at the other end of a link has said.
+#[derive(Default)]
+pub(crate) struct Heard {
+    /// Anything at all, on this bridge.
+    any: std::sync::atomic::AtomicBool,
+    /// It speaks version 2. It says so once, when its own bridge starts, which may be
+    /// before this one: then this is known from the bridge before.
+    v2: std::sync::atomic::AtomicBool,
+}
+
 /// How often a link is checked, and how long a quiet phone is waited for.
 pub(crate) struct Pace {
     pub ping_every: Duration,
@@ -560,12 +580,11 @@ const CABLE_PACE: Pace = Pace { ping_every: cable::PING_EVERY, silent_for: cable
 
 /// Move packets between the cable and `udp` (connected to this node) until either side
 /// stops, or a phone that speaks version 2 goes quiet.
-pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomic::AtomicBool, mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
+pub(crate) async fn carry(name: &str, pace: Pace, phone: &Heard, mut usb_rx: impl AsyncRead + Unpin, mut usb_tx: impl CableOut, udp: &UdpSocket) -> u64 {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     // How much crossed each way, for the log: a cable where nothing comes back from the
     // phone means the phone app never opened its side.
     let (from_phone, to_phone) = (AtomicU64::new(0), AtomicU64::new(0));
-    let v2 = AtomicBool::new(false);
     // Whether a ping came back: without one, nothing sent here ever reached the app
     let answered = AtomicBool::new(false);
     let heard = Mutex::new(std::time::Instant::now());
@@ -581,7 +600,7 @@ pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomi
             *heard.lock().unwrap() = std::time::Instant::now();
             frames.push(&buf[..n]);
             while let Some(frame) = frames.next_frame() {
-                heard_phone.store(true, Relaxed);
+                phone.any.store(true, Relaxed);
                 match frame {
                     Frame::Data(packet) => {
                         if from_phone.fetch_add(1, Relaxed) == 0 {
@@ -592,7 +611,7 @@ pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomi
                     }
                     Frame::Hello { version } => {
                         info!("{name}: the phone speaks version {version}");
-                        v2.store(true, Relaxed);
+                        phone.v2.store(true, Relaxed);
                     }
                     Frame::Ping(t) => {
                         let _ = answer.send(Frame::Pong(t));
@@ -624,7 +643,8 @@ pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomi
                 }
                 Some(frame) = answers.recv() => cable::encode(&frame, &mut bytes),
                 _ = tick.tick() => {
-                    if !v2.load(Relaxed) {
+                    // Nothing is sent to an app that may not be there
+                    if !(phone.v2.load(Relaxed) && phone.any.load(Relaxed)) {
                         continue;
                     }
                     if heard.lock().unwrap().elapsed() > pace.silent_for {
@@ -650,7 +670,7 @@ pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomi
     };
     let from_phone = from_phone.into_inner();
     info!("{name}: {from_phone} packets from the phone, {} to it", to_phone.into_inner());
-    if v2.into_inner() && !answered.into_inner() {
+    if phone.v2.load(Relaxed) && phone.any.load(Relaxed) && !answered.into_inner() {
         warn!("{name}: the phone never answered: what this computer sent did not reach it");
     }
     // Unplugged (or the app let go of the accessory) is the normal end.
@@ -660,7 +680,7 @@ pub(crate) async fn carry(name: &str, pace: Pace, heard_phone: &std::sync::atomi
         debug!("{name}: {e}");
     }
     // Any frame counts: a hello with no packet yet is an app that opened the cable
-    from_phone.max(u64::from(heard_phone.load(Relaxed)))
+    from_phone.max(u64::from(phone.any.load(Relaxed)))
 }
 
 /// The bridge port a connection from `addr` comes through, if it comes over a cable. The
@@ -897,6 +917,33 @@ mod tests {
     fn a_dropped_cable_is_opened_again_soon_then_less_often() {
         let waits: Vec<u64> = [0, 1, 2, 3, 5, 100].map(|n| reopen_after(n).as_secs()).into();
         assert_eq!(waits, [1, 2, 4, 8, 30, 30]);
+    }
+
+    /// A bridge opened again to a phone whose own bridge never closed, so no second
+    /// hello: pings start as soon as it says anything, and not to a phone that says nothing.
+    #[tokio::test]
+    async fn a_reopened_bridge_still_pings() {
+        for speaks in [false, true] {
+            let (pc_end, mut phone_end) = tokio::io::duplex(1 << 12);
+            let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            udp.connect(udp.local_addr().unwrap()).await.unwrap();
+            let known = Heard { v2: true.into(), ..Default::default() };
+            let pace = Pace { ping_every: Duration::from_millis(20), silent_for: Duration::from_secs(5) };
+            let (rx, tx) = tokio::io::split(pc_end);
+            let phone = async {
+                if speaks {
+                    let mut packet = Vec::new();
+                    cable::encode(&Frame::Data(vec![1]), &mut packet);
+                    phone_end.write_all(&packet).await.unwrap();
+                }
+                let mut buf = [0u8; 64];
+                tokio::time::timeout(Duration::from_millis(300), phone_end.read(&mut buf)).await.is_ok()
+            };
+            tokio::select! {
+                _ = carry("test", pace, &known, rx, tx, &udp) => panic!("the link ended"),
+                pinged = phone => assert_eq!(pinged, speaks),
+            }
+        }
     }
 
     /// A phone that stays plugged in but stops reading: the write can't hold the link open.

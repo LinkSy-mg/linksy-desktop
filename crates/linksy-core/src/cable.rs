@@ -21,9 +21,7 @@ pub const ACCESSORY_VERSION: &str = "2";
 pub const PING_EVERY: Duration = Duration::from_secs(1);
 pub const SILENT_FOR: Duration = Duration::from_secs(5);
 /// The same over Bluetooth, where the radio pauses for seconds (a scan, Wi-Fi sharing the
-/// antenna) and frequent pings keep it from resting. A link that really went is told by the
-/// socket. The ping stays under [`SILENT_FOR`] for a phone that still waits only that long.
-pub const BLUETOOTH_PING_EVERY: Duration = Duration::from_secs(2);
+/// antenna). A link that really went is told by the socket.
 pub const BLUETOOTH_SILENT_FOR: Duration = Duration::from_secs(20);
 
 const HELLO: u8 = 1;

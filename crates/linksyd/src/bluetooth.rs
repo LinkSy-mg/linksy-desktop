@@ -8,7 +8,7 @@ use std::os::fd::OwnedFd;
 
 use futures_util::StreamExt;
 use linksy_core::Node;
-use linksy_core::cable::{BLUETOOTH_IP, BLUETOOTH_PING_EVERY, BLUETOOTH_SILENT_FOR};
+use linksy_core::cable::{BLUETOOTH_IP, BLUETOOTH_SILENT_FOR, PING_EVERY};
 use tokio::net::{UdpSocket, UnixStream, unix::OwnedWriteHalf};
 use tokio::task::AbortHandle;
 use tracing::{debug, info, warn};
@@ -50,7 +50,7 @@ pub(crate) async fn bridge(socket: OwnedFd, node: Node) -> std::io::Result<()> {
     let udp = UdpSocket::bind((BLUETOOTH_IP, 0)).await?;
     udp.connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await?;
     let _carrying = Carrying { local: udp.local_addr()?, node };
-    let pace = Pace { ping_every: BLUETOOTH_PING_EVERY, silent_for: BLUETOOTH_SILENT_FOR };
+    let pace = Pace { ping_every: PING_EVERY, silent_for: BLUETOOTH_SILENT_FOR };
     carry("Bluetooth link", pace, &Default::default(), rx, tx, &udp).await;
     Ok(())
 }

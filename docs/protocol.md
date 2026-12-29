@@ -2401,8 +2401,8 @@ What crosses the socket is exactly the cable's version 2 (§4.11): Linksy's QUIC
 each behind its length, with the hello, keepalives and close. Pairing, encryption and
 everything above are unchanged.
 
-A radio pauses for seconds, so over Bluetooth the computer pings every 2 s and each side
-waits 20 s of silence before letting go (the cable: 1 s and 5 s).
+A radio pauses for seconds, so over Bluetooth each side waits 20 s of silence before letting
+go (the cable: 5 s). The pings are the cable's, every second.
 
 **The phone:** connect with `createRfcommSocketToServiceRecord(UUID)` to a bonded computer
 (`BLUETOOTH_CONNECT`). Make a socket pair (`ParcelFileDescriptor.createSocketPair`), copy
@@ -3053,6 +3053,6 @@ robust against any encoder (GPU ones may slice too):
 - 2026-12-28, desktop: Bluetooth (§4.30). Phone to-do: connect to the computer's service and
   hand the bytes to the core.
 - 2026-12-29, desktop: a cable link that ends is opened again while the phone stays in
-  accessory mode, and a write the phone doesn't take ends it (§4.11). Over Bluetooth: pings
-  every 2 s, 20 s of silence, and the phone's bridge shuts its socket when it closes (§4.30).
+  accessory mode, and a write the phone doesn't take ends it (§4.11). Over Bluetooth: 20 s of
+  silence, and the phone's bridge shuts its socket when it closes (§4.30).
   Phone to-do: build against this core. Nothing new on the wire.
