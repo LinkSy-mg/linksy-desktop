@@ -375,6 +375,9 @@ and close the other with reason `duplicate`.
     else `postTime`).
   - `picture`: the sender's or the chat's picture (`Person.getIcon()`, else the large
     icon), PNG or JPEG around 96 px, base64, at most 64 KiB raw; a bigger one is dropped.
+    The desktop shows it as the notification's image (beside the app's `icon`, which is also
+    the image when there is no `picture`) and as the conversation's or alert's picture in
+    the Inbox.
   With these, `body` is the newest message alone, not "Bob: …". Send the app's launcher
   icon as `icon` (96 px), not the small status-bar one: the page shows it beside each
   conversation.

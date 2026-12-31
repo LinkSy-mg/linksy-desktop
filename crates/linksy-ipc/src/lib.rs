@@ -653,6 +653,9 @@ pub struct Alert {
     pub body: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PathBuf>,
+    /// The notification's picture (its large icon), when the phone sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     pub at_ms: u64,
