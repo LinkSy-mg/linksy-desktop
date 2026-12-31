@@ -623,7 +623,7 @@ Item {
         }
     }
 
-    // Its app's icon in a tile
+    // Its picture, or its app's icon in a tile
     component AlertIcon: Rectangle {
         id: tile
         property var alert: null
@@ -632,8 +632,19 @@ Item {
         implicitHeight: implicitWidth
         radius: Kirigami.Units.cornerRadius * 2
         color: Qt.alpha(Kirigami.Theme.textColor, 0.06)
+        Image {
+            anchors.fill: parent
+            anchors.margins: 1
+            visible: Boolean(tile.alert?.picture)
+            source: tile.alert?.picture ? "file://" + tile.alert.picture : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.width: Math.round(tile.width * 2)
+            sourceSize.height: Math.round(tile.height * 2)
+        }
         Kirigami.Icon {
             anchors.centerIn: parent
+            visible: !Boolean(tile.alert?.picture)
             width: Kirigami.Units.iconSizes.smallMedium
             height: width
             source: tile.alert?.icon ? "file://" + tile.alert.icon : app.sym("preferences-desktop-notification-bell")

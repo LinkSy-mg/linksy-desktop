@@ -117,6 +117,7 @@ impl Inbox {
         let code = crate::codes::code_in(&format!("{} {}", n.title, n.body));
         let mut body = n.body.trim().to_string();
         body.truncate(body.char_indices().nth(MAX_TEXT).map_or(body.len(), |(i, _)| i));
+        let picture = n.picture.as_deref().and_then(|b64| unpack(&self.dir.join("alerts"), &picture_id(&from.id, &n.app, &n.key), b64));
         let alert = Alert {
             phone: from.id.to_string(),
             key: n.key.clone(),
@@ -125,6 +126,7 @@ impl Inbox {
             title: n.title.trim().chars().take(200).collect(),
             body,
             icon: n.icon.as_deref().and_then(|b64| unpack(&self.dir, &n.app, b64)),
+            picture,
             code: code.clone(),
             at_ms: n.time.unwrap_or_else(now_ms),
         };
@@ -485,6 +487,15 @@ fn conversation_id(phone: &Fingerprint, app: &str, title: &str) -> String {
     format!("{:016x}", h.finish())
 }
 
+/// A stable file name for a notification's picture: the phone, app and key, hashed so any
+/// key fits and two notifications never share one file.
+pub(crate) fn picture_id(phone: &Fingerprint, app: &str, key: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (phone.to_string(), app, key).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
 /// Write a picture or icon (base64 PNG or JPEG) where the apps and the notification server
 /// can read it.
 pub(crate) fn unpack(dir: &Path, name: &str, b64: &str) -> Option<PathBuf> {
@@ -761,6 +772,27 @@ mod tests {
         assert!(inbox.list().is_empty());
         inbox.removed(&phone.id, "b", false);
         assert_eq!(inbox.alert_keys(&phone.id), ["a"]);
+    }
+
+    #[test]
+    fn alerts_keep_their_picture() {
+        use base64::Engine;
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = Inbox::new(dir.path().into());
+        let phone = DeviceInfo { id: Fingerprint::of(b"p"), name: "Pixel".into(), kind: linksy_core::DeviceKind::Phone, os: "android".into(), features: vec![], away: None };
+        let png = b"\x89PNG\r\n\x1a\nalert picture".to_vec();
+        let picture = base64::engine::general_purpose::STANDARD.encode(&png);
+        let alert = RemoteNotification { key: "a".into(), can_reply: false, picture: Some(picture.clone()), ..n("com.bank", "Bank", "Sign in", "Your code is 771204") };
+        inbox.posted(&phone, &alert);
+        let alerts = inbox.alerts();
+        let path = alerts[0].picture.as_ref().expect("the alert kept its picture");
+        assert!(path.starts_with(dir.path().join("alerts")), "{path:?}");
+        assert_eq!(std::fs::read(path).unwrap(), png);
+        // Another alert with the same picture text keeps its own file
+        inbox.posted(&phone, &RemoteNotification { key: "b".into(), ..alert });
+        let paths: Vec<_> = inbox.alerts().into_iter().map(|a| a.picture.unwrap()).collect();
+        assert_eq!(paths.len(), 2);
+        assert_ne!(paths[0], paths[1]);
     }
 
     #[test]

@@ -584,9 +584,10 @@ impl Window {
 
     fn show_alert(self: &Rc<Self>, a: &Alert) {
         let p = &self.messages.alert;
-        match &a.icon {
-            Some(path) => p.icon.set_from_file(Some(path)),
-            None => p.icon.set_icon_name(Some("preferences-system-notifications-symbolic")),
+        p.icon.set_pixel_size(if a.picture.is_some() { 44 } else { 28 });
+        match (&a.picture, &a.icon) {
+            (Some(path), _) | (None, Some(path)) => p.icon.set_from_file(Some(path)),
+            (None, None) => p.icon.set_icon_name(Some("preferences-system-notifications-symbolic")),
         }
         p.title.set_label(if a.title.is_empty() { &a.app_name } else { &a.title });
         p.subtitle.set_label(&format!("{} · {}", a.app_name, fmt_when(a.at_ms)));
@@ -910,10 +911,10 @@ impl Window {
     }
 
     fn alert_row(self: &Rc<Self>, a: &Alert) -> gtk::ListBoxRow {
-        let icon = gtk::Image::builder().pixel_size(22).css_classes(["alert-icon"]).valign(gtk::Align::Start).build();
-        match &a.icon {
-            Some(path) => icon.set_from_file(Some(path)),
-            None => icon.set_icon_name(Some("preferences-system-notifications-symbolic")),
+        let icon = gtk::Image::builder().pixel_size(if a.picture.is_some() { 40 } else { 22 }).css_classes(["alert-icon"]).valign(gtk::Align::Start).build();
+        match (&a.picture, &a.icon) {
+            (Some(path), _) | (None, Some(path)) => icon.set_from_file(Some(path)),
+            (None, None) => icon.set_icon_name(Some("preferences-system-notifications-symbolic")),
         }
         let title = gtk::Label::builder().label(&a.title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["inbox-name"]).build();
         let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).valign(gtk::Align::Center).build();

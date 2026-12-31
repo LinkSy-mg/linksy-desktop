@@ -351,6 +351,13 @@ impl Mirror {
             previous
         };
         let icon = n.icon.as_deref().and_then(|b64| crate::inbox::unpack(&self.inner.icons, &n.app, b64));
+        // The sender's or chat's picture, or the notification's large icon, shown as the
+        // notification's image beside the app's small icon; without one, the app icon.
+        let picture = n.picture.as_deref().and_then(|b64| {
+            let name = crate::inbox::picture_id(&from.id, &n.app, &n.key);
+            crate::inbox::unpack(&self.inner.icons.join("pictures"), &name, b64)
+        });
+        let image = picture.or_else(|| icon.clone());
         let several = node.trusted().iter().filter(|t| t.device.kind == linksy_core::DeviceKind::Phone).count() > 1;
         let mirror = self.clone();
         let rt = tokio::runtime::Handle::current();
@@ -359,6 +366,9 @@ impl Mirror {
             let mut note = crate::notify::base(&summary, &n.body);
             if let Some(icon) = &icon {
                 note.icon(&icon.to_string_lossy());
+            }
+            if let Some(image) = &image {
+                note.image_path(&image.to_string_lossy());
             }
             if previous != 0 {
                 // Same notification, new content: update it in place.
@@ -489,16 +499,16 @@ async fn close(_id: u32) {}
 
 const TITLE_MAX: usize = 120;
 
-/// A phone notification's title here, with where it's from ("Jenna · WhatsApp"): desktops
-/// show the body on one line, where a line about the app would read as part of the message.
-/// `device` when there's more than one phone.
+/// A phone notification's title here, the app first and then the notification's own title
+/// ("WhatsApp · Jenna"): desktops show the body on one line, where a line about the app
+/// would read as part of the message. `device` when there's more than one phone.
 fn summary(title: &str, app: &str, device: Option<&str>, copied: bool) -> String {
-    // Cut on its own first, so a long title can't push the app and device off the line
+    // Cut the title on its own first, so a long title can't push the app and device off
     let title = crate::notify::cap(title.trim(), TITLE_MAX);
     let title = title.as_str();
-    let mut parts = vec![title];
-    if title != app {
-        parts.push(app);
+    let mut parts = vec![app.trim()];
+    if title != app.trim() {
+        parts.push(title);
     }
     parts.extend(device);
     parts.retain(|p| !p.trim().is_empty());
@@ -553,8 +563,8 @@ mod tests {
 
     #[test]
     fn says_where_from_in_the_title() {
-        assert_eq!(summary("Jenna", "WhatsApp", None, false), "Jenna · WhatsApp");
-        assert_eq!(summary("Jenna", "WhatsApp", Some("realme 15 Pro 5G"), false), "Jenna · WhatsApp · realme 15 Pro 5G");
+        assert_eq!(summary("Jenna", "WhatsApp", None, false), "WhatsApp · Jenna");
+        assert_eq!(summary("Jenna", "WhatsApp", Some("realme 15 Pro 5G"), false), "WhatsApp · Jenna · realme 15 Pro 5G");
         assert_eq!(summary("WhatsApp", "WhatsApp", None, false), "WhatsApp");
         assert_eq!(summary(" ", "Bank", None, true), "Bank · code copied");
     }
@@ -562,7 +572,8 @@ mod tests {
     #[test]
     fn a_long_title_keeps_the_app_and_device() {
         let line = summary(&"t".repeat(500), "WhatsApp", Some("Pixel"), false);
-        assert!(line.ends_with(" · WhatsApp · Pixel"), "{line:?}");
+        assert!(line.starts_with("WhatsApp · "), "{line:?}");
+        assert!(line.ends_with(" · Pixel"), "{line:?}");
         assert!(line.chars().count() <= 200);
     }
 }
