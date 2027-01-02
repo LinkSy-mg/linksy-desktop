@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use gio::prelude::*;
 use linksy_i18n::t;
 pub use linksy_host::{beside, pkexec::Prompt};
+#[cfg(target_os = "macos")]
+pub use linksy_host::{own_files, use_own_files};
 
 #[cfg(target_os = "macos")]
 mod macos;

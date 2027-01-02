@@ -353,6 +353,23 @@ fn mac_text() {
     }
 }
 
+/// GTK's own texts in the app people download: they look for them where Homebrew has them.
+#[cfg(target_os = "macos")]
+fn mac_translations() {
+    let Some(folder) = linksy_setup::own_files().and_then(|s| std::ffi::CString::new(s.join("locale").into_os_string().into_encoded_bytes()).ok()) else { return };
+    // SAFETY: gettext's own function, when it is there, with C strings it copies
+    unsafe {
+        let bind = libc::dlsym(libc::RTLD_DEFAULT, c"libintl_bindtextdomain".as_ptr());
+        if bind.is_null() {
+            return;
+        }
+        let bind = std::mem::transmute::<*mut libc::c_void, extern "C" fn(*const libc::c_char, *const libc::c_char) -> *mut libc::c_char>(bind);
+        for domain in [c"glib20", c"gtk40", c"libadwaita"] {
+            bind(domain.as_ptr(), folder.as_ptr());
+        }
+    }
+}
+
 /// Dates in Linksy's language: an app opened from Finder has no LANG, and the days' names would
 /// stay English.
 #[cfg(target_os = "macos")]
@@ -373,7 +390,10 @@ fn mac_dates() {
 fn main() -> glib::ExitCode {
     linksy_logs::catch_crashes("linksy-app", env!("CARGO_PKG_VERSION"));
     #[cfg(target_os = "macos")]
-    mac_dates();
+    {
+        linksy_setup::use_own_files();
+        mac_dates();
+    }
     // A phone notification's Reply button: just the reply window.
     let args: Vec<String> = std::env::args().collect();
     if let [_, flag, from, key] = args.as_slice()
@@ -396,6 +416,7 @@ fn main() -> glib::ExitCode {
         bundle_icons();
         #[cfg(target_os = "macos")]
         {
+            mac_translations();
             mac_text();
             mac_buttons::watch();
         }

@@ -142,6 +142,8 @@ fn parse_args() -> Result<Args, String> {
 
 fn main() -> ExitCode {
     linksy_logs::catch_crashes("linksy-screen", env!("CARGO_PKG_VERSION"));
+    #[cfg(target_os = "macos")]
+    linksy_host::use_own_files();
     // Ends with the service that started it, even if that one crashed or was killed: never
     // left behind holding a screen, a camera or memory
     #[cfg(target_os = "linux")]

@@ -1,0 +1,21 @@
+Linksy for macOS: a test version, not an official one
+
+1. Drag Linksy onto Applications.
+2. Open it. macOS says it can't check it: choose Done.
+3. In System Settings > Privacy & Security, near the bottom, choose Open Anyway.
+
+macOS asks that because this version isn't signed with an Apple developer account.
+Linksy then asks for what each feature needs: Local Network, Notifications, Screen
+Recording, Accessibility.
+
+
+Linksy pour macOS : une version d'essai, non officielle
+
+1. Glissez Linksy sur Applications.
+2. Ouvrez-la. macOS dit qu'il ne peut pas la vérifier : choisissez Terminé.
+3. Dans Réglages Système > Confidentialité et sécurité, vers le bas, choisissez
+   Ouvrir quand même.
+
+macOS le demande parce que cette version n'est pas signée avec un compte développeur
+Apple. Linksy demande ensuite ce dont chaque fonction a besoin : Réseau local,
+Notifications, Enregistrement de l'écran, Accessibilité.
