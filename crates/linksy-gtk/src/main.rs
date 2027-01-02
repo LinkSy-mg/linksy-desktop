@@ -1,6 +1,8 @@
 //! Linksy for GNOME and other GTK desktops. A thin front end: everything that must keep
 //! running when the window is closed lives in `linksyd`.
 
+#[cfg(target_os = "macos")]
+mod mac_buttons;
 mod bridge;
 mod fmt;
 mod mark;
@@ -393,7 +395,10 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         bundle_icons();
         #[cfg(target_os = "macos")]
-        mac_text();
+        {
+            mac_text();
+            mac_buttons::watch();
+        }
         load_css();
         rest();
         app.set_accels_for_action("win.choose-files", &["<Control>o"]);

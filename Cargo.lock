@@ -2553,6 +2553,7 @@ name = "linksy-app"
 version = "0.21.0"
 dependencies = [
  "async-channel",
+ "block2",
  "glib-build-tools",
  "gstreamer",
  "gtk4",
@@ -2564,6 +2565,9 @@ dependencies = [
  "linksy-news",
  "linksy-setup",
  "linksy-upgrade",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "qrcode",
  "serde_json",
  "tokio",
