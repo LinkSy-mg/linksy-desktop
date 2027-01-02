@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use linksy_core::{CallState, Direction, Event, Fingerprint, Node, SessionKind, Uuid};
 use linksy_i18n::t;
+#[cfg(target_os = "macos")]
+use crate::macos::toast::{self as notify_rust, close};
 use notify_rust::{Hint, Notification, Timeout, Urgency};
 use tokio::sync::broadcast::error::RecvError;
 use tracing::debug;
@@ -55,6 +57,7 @@ fn pairing_over(device: Fingerprint) {
     }
 }
 
+#[cfg(target_os = "linux")]
 async fn close(id: u32) {
     let Ok(bus) = crate::bus::session().await else { return };
     let closed = bus
@@ -561,7 +564,7 @@ fn imported(from: String, saved: Vec<PathBuf>) {
         match n.show() {
             Ok(handle) => wait_for_action(handle, |action| {
                 if action == "default" {
-                    let _ = std::process::Command::new("xdg-open").arg(&folder).spawn();
+                    let _ = std::process::Command::new(crate::system::OPEN).arg(&folder).spawn();
                 }
             }),
             Err(e) => debug!("notification failed: {e}"),
@@ -587,7 +590,7 @@ fn received(from: String, saved: Vec<PathBuf>) {
                     "show" => target.parent().map(Path::to_path_buf).unwrap_or_default(),
                     _ => return,
                 };
-                let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+                let _ = std::process::Command::new(crate::system::OPEN).arg(path).spawn();
             }),
             Err(e) => debug!("notification failed: {e}"),
         }
@@ -688,6 +691,7 @@ mod tests {
     }
 
     /// linksy-releases#15: a ping was fitted on the thread that runs the service's tasks.
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_server_can_be_asked_from_a_thread_that_runs_tasks() {
         // As in packages, where blocking on zbus is blocking on tokio: that is what panicked

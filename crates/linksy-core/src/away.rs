@@ -11,6 +11,8 @@
 //! handshake, on the same network), and only takes away connections from paired devices
 //! it met on the same network or cable in the last [`LEASE`].
 
+#[cfg(feature = "away")]
+use std::net::{IpAddr, Ipv6Addr};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 #[cfg(feature = "away")]
@@ -39,6 +41,14 @@ pub const ALPN: &[u8] = b"linksy/away/1";
 pub const LEASE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// The address away bridges use, so the node tells them from the cable (127.0.0.1).
 pub const AWAY_IP: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
+/// Where the bridges listen, and where the node is for them. macOS has no 127.0.0.2, only
+/// 127.0.0.1: there both are on IPv6's loopback, which nothing else here uses.
+#[cfg(feature = "away")]
+const BRIDGE_AND_NODE: (IpAddr, IpAddr) = if cfg!(target_os = "macos") {
+    (IpAddr::V6(Ipv6Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST))
+} else {
+    (IpAddr::V4(AWAY_IP), IpAddr::V4(Ipv4Addr::LOCALHOST))
+};
 /// Largest packet the bridge carries: QUIC's are far smaller.
 #[cfg(feature = "away")]
 const MAX_PACKET: usize = 65_535;
@@ -201,7 +211,7 @@ impl Away {
             .map_err(|_| Error::Timeout)?
             .map_err(|e| Error::Protocol(format!("away: {e}")))?;
         let (send, recv) = conn.open_bi().await.map_err(|e| Error::Protocol(format!("away: {e}")))?;
-        let udp = UdpSocket::bind((AWAY_IP, 0)).await?;
+        let udp = UdpSocket::bind((BRIDGE_AND_NODE.0, 0)).await?;
         let local = udp.local_addr()?;
         follow(self.relayed.clone(), conn.clone(), local);
         tokio::spawn(async move {
@@ -228,11 +238,11 @@ impl Away {
                     return;
                 }
                 let Ok((send, recv)) = conn.accept_bi().await else { return };
-                let Ok(udp) = UdpSocket::bind((AWAY_IP, 0)).await else { return };
+                let Ok(udp) = UdpSocket::bind((BRIDGE_AND_NODE.0, 0)).await else { return };
                 if let Ok(local) = udp.local_addr() {
                     follow(paths, conn.clone(), local);
                 }
-                carry(recv, send, udp, Some(SocketAddr::from((Ipv4Addr::LOCALHOST, node_port)))).await;
+                carry(recv, send, udp, Some(SocketAddr::from((BRIDGE_AND_NODE.1, node_port)))).await;
                 conn.close(0u32.into(), b"done");
             });
         }
@@ -334,6 +344,8 @@ mod tests {
     fn links_by_address() {
         assert_eq!(link_of("127.0.0.2:5000".parse::<SocketAddr>().unwrap()), Link::Away);
         assert_eq!(link_of("[::ffff:127.0.0.2]:5000".parse::<SocketAddr>().unwrap()), Link::Away);
+        #[cfg(target_os = "macos")]
+        assert_eq!(link_of("[::1]:5000".parse::<SocketAddr>().unwrap()), Link::Away);
         assert_eq!(link_of("127.0.0.1:5000".parse::<SocketAddr>().unwrap()), Link::Usb);
         assert_eq!(link_of("192.168.1.20:47200".parse::<SocketAddr>().unwrap()), Link::Lan);
         // The cable wins over the network, which wins over away.

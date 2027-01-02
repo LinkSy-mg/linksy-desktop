@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>mg.diary.linksy.Linksy.service</string>
+	<key>CFBundleName</key>
+	<string>Linksy</string>
+	<key>CFBundleDisplayName</key>
+	<string>Linksy</string>
+	<key>CFBundleExecutable</key>
+	<string>linksyd</string>
+	<key>CFBundleIconFile</key>
+	<string>Linksy</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>@MINIMUM@</string>
+	<!-- In the menu bar, never in the Dock -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Linksy finds your phone and other computers on this network and talks to them directly.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_linksy._udp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>A device you allow can use this Mac's camera, until you stop it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A device you allow can use this Mac's microphone, until you stop it.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Your phone's deck can restart this Mac or turn it off, when you allow that.</string>
+</dict>
+</plist>

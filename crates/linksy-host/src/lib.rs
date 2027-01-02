@@ -157,6 +157,41 @@ pub fn remove(path: &Path) {
     quiet(command("rm", &[]).arg("-f").arg(path));
 }
 
+/// Another of Linksy's programs, in the folder of this one. On macOS, or in the same app: the
+/// service is an app of its own inside Linksy's, so that macOS keeps the two apart.
+pub fn beside(program: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let folders: &[&str] = if cfg!(target_os = "macos") { &["", "../Helpers/LinksyService.app/Contents/MacOS", "../../../../MacOS"] } else { &[""] };
+    folders.iter().map(|f| exe.parent().unwrap_or(Path::new("")).join(f).join(program)).find(|p| p.exists())
+}
+
+/// The folder of the files GTK and GStreamer come with, in the Linksy.app people download
+/// (scripts/standalone-macos.py). None in one that uses Homebrew's.
+#[cfg(target_os = "macos")]
+pub fn own_files() -> Option<PathBuf> {
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok()?;
+    exe.ancestors().map(|d| d.join("Resources/share")).find(|d| d.join("glib-2.0/schemas").is_dir())
+}
+
+/// Have GTK and GStreamer use the files they come with, and never Homebrew's, which may be there
+/// too in other versions. Before any thread starts.
+#[cfg(target_os = "macos")]
+pub fn use_own_files() {
+    let Some(share) = own_files() else { return };
+    let plugins = share.join("../../PlugIns");
+    let caches = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Caches/mg.diary.linksy.Linksy");
+    // SAFETY: no other thread is running yet
+    unsafe {
+        std::env::set_var("XDG_DATA_DIRS", &share);
+        std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", plugins.join("gstreamer"));
+        std::env::set_var("GST_REGISTRY_1_0", caches.join("gstreamer.bin"));
+        std::env::set_var("GST_REGISTRY_FORK", "no");
+        // None is needed: their usual folders are Homebrew's
+        std::env::set_var("GIO_MODULE_DIR", plugins.join("none"));
+        std::env::set_var("GDK_PIXBUF_MODULE_FILE", "/dev/null");
+    }
+}
+
 /// The command a desktop entry or script on the computer uses to run one of this app's
 /// programs: in the Flatpak, `flatpak run --command=NAME APP`.
 pub fn launcher(program: &str) -> String {

@@ -158,7 +158,7 @@ pub fn default_interface(route: &str) -> Option<String> {
 
 /// Whether an interface's name is a VPN's.
 pub fn is_vpn(iface: &str) -> bool {
-    ["tun", "wg", "ppp", "tailscale", "zt", "nordlynx", "proton", "mullvad", "vpn", "ipsec"].iter().any(|p| iface.starts_with(p))
+    ["tun", "utun", "wg", "ppp", "tailscale", "zt", "nordlynx", "proton", "mullvad", "vpn", "ipsec"].iter().any(|p| iface.starts_with(p))
 }
 
 /// What /proc/net/arp says of an address: a complete entry answers, anything else doesn't.
@@ -179,7 +179,10 @@ const VIRTUAL: [&str; 10] = ["docker", "br-", "veth", "virbr", "lxc", "lxd", "po
 /// Look at everything, off the async runtime: files under /proc, and a short wait for the ARP
 /// answers that a datagram to each address on this network provokes.
 fn gather(paired: Vec<(String, Option<SocketAddr>)>, cables: Vec<UsbPhone>) -> Facts {
+    #[cfg(target_os = "linux")]
     let route = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let route = crate::macos::route_table();
     let vpn = default_interface(&route).filter(|i| is_vpn(i));
     let networks: Vec<(Ipv4Addr, u8)> = if_addrs::get_if_addrs()
         .unwrap_or_default()
@@ -198,7 +201,10 @@ fn gather(paired: Vec<(String, Option<SocketAddr>)>, cables: Vec<UsbPhone>) -> F
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+    #[cfg(target_os = "linux")]
     let table = std::fs::read_to_string("/proc/net/arp").unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let table = crate::macos::arp_table();
     let phones = paired
         .into_iter()
         .map(|(name, last)| {

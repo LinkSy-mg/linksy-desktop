@@ -825,6 +825,7 @@ mod tests {
     /// The phone app's Bluetooth bridge and the computer's, over a socket pair in the
     /// radio's place: pairing and traffic cross, the link is known as Bluetooth, and what
     /// is too big for it is refused.
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn pairing_and_traffic_cross_bluetooth() {
         let dir = tempfile::tempdir().unwrap();

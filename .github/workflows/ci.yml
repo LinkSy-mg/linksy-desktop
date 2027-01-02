@@ -65,3 +65,13 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: cargo clippy -p linksy-app -p linksy-screen -- -D warnings
+
+  macos:
+    name: Service, CLI and GTK app (macOS)
+    runs-on: macos-latest
+    steps:
+      - run: brew install rust gtk4 libadwaita adwaita-icon-theme gstreamer
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: cargo clippy --all-targets -p linksyd -p linksy -p linksy-app -p linksy-screen -p linksy-setup -- -D warnings
+      - run: cargo test -p linksyd -p linksy -p linksy-core -p linksy-ipc -p linksy-app -p linksy-screen -p linksy-setup
+      - run: scripts/package-macos.sh --debug

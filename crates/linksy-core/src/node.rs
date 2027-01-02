@@ -551,6 +551,8 @@ fn sms_fits(to: &[String], text: &str) -> bool {
 pub fn link_of(addr: SocketAddr) -> Link {
     match addr.ip().to_canonical() {
         std::net::IpAddr::V4(ip) if ip == crate::away::AWAY_IP => Link::Away,
+        #[cfg(target_os = "macos")]
+        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST) => Link::Away,
         std::net::IpAddr::V4(ip) if ip == crate::cable::BLUETOOTH_IP => Link::Bluetooth,
         ip if ip.is_loopback() => Link::Usb,
         _ => Link::Lan,

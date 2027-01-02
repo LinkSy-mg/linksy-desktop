@@ -76,7 +76,7 @@ impl Away {
                         info!("{} left: locking", device.name);
                         if lock_screen().await {
                             history.record_incoming(&device, Shared::Locked);
-                            #[cfg(target_os = "linux")]
+                            #[cfg(unix)]
                             crate::notify::show(t!("Locked because {device} left", device = device.name), t!("It locks whenever it leaves. Change this on its page in Linksy.").into());
                         }
                     }
@@ -128,6 +128,10 @@ pub(crate) async fn lock_screen() -> bool {
     // Tests and unusual setups name their own command.
     if let Ok(cmd) = std::env::var("LINKSY_LOCK_COMMAND") {
         return tokio::process::Command::new("sh").arg("-c").arg(cmd).status().await.is_ok_and(|s| s.success());
+    }
+    #[cfg(target_os = "macos")]
+    if crate::macos::lock_screen() {
+        return true;
     }
     #[cfg(target_os = "linux")]
     if let Ok(bus) = crate::bus::session().await {

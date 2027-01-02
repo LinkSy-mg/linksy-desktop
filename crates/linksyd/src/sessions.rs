@@ -159,7 +159,7 @@ impl Sessions {
                 #[cfg(target_os = "linux")]
                 self.handover_receive(session, node.clone());
             } else if session.kind == SessionKind::Terminal {
-                #[cfg(target_os = "linux")]
+                #[cfg(unix)]
                 if let Some(t) = crate::terminal::TERMINALS.get() {
                     t.attach(session);
                 }
@@ -203,7 +203,7 @@ impl Sessions {
         }
         // Said before anything starts, rather than failing in the middle
         if !device && session.kind == SessionKind::Display && !virtual_monitors().await {
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             crate::notify::show(linksy_i18n::t!("No Second Display Here Yet").into(), no_virtual_monitors());
             return Err(std::io::Error::other(no_virtual_monitors()));
         }
@@ -213,7 +213,7 @@ impl Sessions {
             _ => None,
         };
         // The portal asks which screen to share: say which one is the new display
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         if let Some(output) = &headless {
             crate::notify::show(
                 linksy_i18n::t!("Choose {output} to Share", output = output.name),
@@ -694,6 +694,7 @@ pub(crate) fn x11() -> bool {
 /// GNOME's and KDE's can, Hyprland's and the wlroots one can't yet. The portal says so in
 /// its AvailableSourceTypes (4 = virtual). Unsure (no portal answer): yes, and the helper
 /// finds out.
+#[cfg(target_os = "linux")]
 pub(crate) async fn virtual_monitors() -> bool {
     if std::env::var_os("LINKSY_SCREEN_TEST").is_some() {
         return true;
@@ -721,6 +722,12 @@ pub(crate) async fn virtual_monitors() -> bool {
         Some(types) => types & 4 != 0,
         None => true,
     }
+}
+
+/// macOS gives programs no way to make one.
+#[cfg(target_os = "macos")]
+pub(crate) async fn virtual_monitors() -> bool {
+    false
 }
 
 /// Why there's no second display here, for the app and the notification.
@@ -851,12 +858,12 @@ fn say_missing_piece(status: std::process::ExitStatus, device: &str) {
         return;
     }
     *said = Some(std::time::Instant::now());
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     crate::notify::show(
         linksy_i18n::t!("Something Is Missing on This Computer").into(),
         linksy_i18n::t!("What {device} started ended at once: GStreamer lacks a piece it needs here. Open Linksy, Finish Setup shows what to install.", device = device),
     );
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     let _ = device;
 }
 
@@ -909,6 +916,10 @@ fn helper_command(name: &str) -> tokio::process::Command {
 /// Open Linksy's window. In a scope of its own, like the helpers: started from the service,
 /// it would otherwise share the service's small memory cap.
 pub(crate) fn open_window(socket: &Path) {
+    #[cfg(target_os = "macos")]
+    if crate::macos::open_app(socket) {
+        return;
+    }
     let mut cmd = if scopes() {
         let mut cmd = tokio::process::Command::new("systemd-run");
         cmd.args(["--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "--"]).arg(window_app());
@@ -926,7 +937,7 @@ pub(crate) fn open_window(socket: &Path) {
 }
 
 pub(crate) fn helper(name: &str) -> PathBuf {
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from(name))
+    linksy_host::beside(name).unwrap_or_else(|| PathBuf::from(name))
 }
 
 /// A second display for a screen of `w`×`h`: the same shape, at most 1080 pixels high,

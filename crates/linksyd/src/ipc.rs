@@ -196,7 +196,7 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         }
         Request::Respond { request, accept } => {
             // Answered in the app: the notification asking the same goes
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             crate::notify::answered(request);
             Ok(Value::Bool(node.respond(request, accept)))
         }
@@ -388,12 +388,12 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         Request::FsPlace { phone } => {
             let id = resolve(node, &phone)?;
             let name = device(node, &id).map(|d| d.name).unwrap_or_else(|| "The phone".into());
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             {
                 let bridges = crate::dav::BRIDGES.get().ok_or("not ready yet")?;
                 Ok(Value::String(bridges.place(id, &name).await?))
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(unix))]
             {
                 let _ = (id, name);
                 Err("opening a phone's files isn't available here yet".into())
@@ -425,12 +425,12 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         Request::BrowseFiles { phone } => {
             let id = resolve(node, &phone)?;
             let name = device(node, &id).map(|d| d.name).unwrap_or_else(|| "The phone".into());
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             {
                 let bridges = crate::dav::BRIDGES.get().ok_or("not ready yet")?;
                 Ok(Value::String(bridges.browse(id, &name).await?))
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(unix))]
             {
                 let _ = (id, name);
                 Err("browsing a phone's files isn't available here yet".into())
@@ -530,7 +530,7 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
         }
         Request::UsbStatus => json(serde_json::to_value(usb_status())),
         Request::UsbAuto { phone, on } => {
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             if let Some(usb) = crate::usb::USB.get() {
                 usb.set_auto(&phone, on);
                 return Ok(Value::Null);
@@ -539,7 +539,7 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
             Err("Linksy isn't watching USB here".into())
         }
         Request::UsbConnect { phone } => {
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             if let Some(usb) = crate::usb::USB.get() {
                 return usb.connect(&phone).await.map(|()| Value::Null);
             }
@@ -586,6 +586,11 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
             }
             // This computer's keyboard and mouse go to the other: the caller starts the
             // program that reads them and connects it to the socket given back
+            // macOS gives programs no camera or microphone to make, nor the real keyboard to hold
+            #[cfg(target_os = "macos")]
+            if matches!(kind, linksy_core::SessionKind::Camera | linksy_core::SessionKind::Microphone | linksy_core::SessionKind::Handover) {
+                return Err(linksy_i18n::t!("This isn't available on macOS yet.").into());
+            }
             #[cfg(target_os = "linux")]
             if kind == linksy_core::SessionKind::Handover {
                 let session = node.request_session(&id, kind).await.map_err(|e| e.to_string())?;
@@ -644,7 +649,7 @@ pub(crate) async fn handle(node: &Node, history: &History, sessions: &Sessions, 
 
 /// Find a device by full id, short id, or name (case-insensitive).
 fn usb_status() -> linksy_ipc::UsbStatus {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if let Some(usb) = crate::usb::USB.get() {
         return usb.status();
     }
