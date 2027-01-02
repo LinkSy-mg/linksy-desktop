@@ -31,7 +31,8 @@ alone sandbox-exec -f "$T/nobrew.sb" "$T/load" "$APP"/Contents/PlugIns/gstreamer
 
 alone sandbox-exec -f "$T/nobrew.sb" "$APP/Contents/MacOS/linksy-screen" check
 
-alone LINKSY_NO_SUPERVISOR=1 sandbox-exec -f "$T/nobrew.sb" "$APP/Contents/Helpers/LinksyService.app/Contents/MacOS/linksyd" \
+# Without the function: its process would be the one stopped at the end, and not the service
+env -i HOME="$T/home" USER="$(id -un)" PATH=/usr/bin:/bin TMPDIR="${TMPDIR:-/tmp}" LINKSY_NO_SUPERVISOR=1 sandbox-exec -f "$T/nobrew.sb" "$APP/Contents/Helpers/LinksyService.app/Contents/MacOS/linksyd" \
   --name Test --port 47320 --data-dir "$T/data" --download-dir "$T/downloads" --socket "$T/s.sock" \
   --no-notifications --no-away --no-discovery > "$T/service.log" 2>&1 &
 SERVICE=$!
