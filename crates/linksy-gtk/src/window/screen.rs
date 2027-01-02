@@ -730,6 +730,8 @@ impl Viewer {
         let v = self.clone();
         // The hardware keycode is evdev's plus 8
         keys.connect_key_pressed(move |_, key, keycode, _| {
+            #[cfg(target_os = "macos")]
+            let keycode = super::mac_keys::linux_keycode(keycode);
             if key == gdk::Key::F11 {
                 if v.window.is_fullscreen() { v.window.unfullscreen() } else { v.window.fullscreen() }
                 return glib::Propagation::Stop;
@@ -746,6 +748,8 @@ impl Viewer {
         });
         let v = self.clone();
         keys.connect_key_released(move |_, key, keycode, _| {
+            #[cfg(target_os = "macos")]
+            let keycode = super::mac_keys::linux_keycode(keycode);
             if v.controlling() && key != gdk::Key::F11 {
                 v.send(ControlMsg::Key { keysym: key.into_glib(), pressed: false, code: keycode.checked_sub(8) });
             }

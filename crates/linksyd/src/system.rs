@@ -4,6 +4,9 @@ use std::path::PathBuf;
 
 use linksy_core::DeviceKind;
 
+/// What opens a file, a folder or a link in the program the person uses for it.
+pub const OPEN: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
@@ -43,6 +46,10 @@ fn user_dir(key: &str, fallback: &str) -> PathBuf {
 
 /// The pretty hostname ("Sam's Laptop") if set, else the plain hostname.
 pub fn device_name() -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(name) = crate::macos::computer_name() {
+        return name;
+    }
     if let Ok(info) = std::fs::read_to_string("/etc/machine-info") {
         for line in info.lines() {
             if let Some(v) = line.strip_prefix("PRETTY_HOSTNAME=") {
@@ -62,6 +69,10 @@ pub fn device_name() -> String {
 
 /// A machine with a battery is a laptop.
 pub fn device_kind() -> DeviceKind {
+    #[cfg(target_os = "macos")]
+    if crate::stats::battery().is_some() {
+        return DeviceKind::Laptop;
+    }
     let has_battery = std::fs::read_dir("/sys/class/power_supply")
         .map(|entries| entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
         .unwrap_or(false);

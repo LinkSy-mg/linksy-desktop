@@ -139,7 +139,7 @@ impl Mirror {
 
     /// A text arrived on a phone that gives its texts: shown here with its code copied, from
     /// the text itself (its notification has the code hidden by Android).
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn sms_arrived(&self, node: &Node, from: DeviceInfo, thread: &str, message: &linksy_core::SmsMessage) {
         let prefs = self.prefs();
         if prefs.muted.iter().any(|m| m.app == crate::inbox::SMS_APP) {
@@ -163,7 +163,7 @@ impl Mirror {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     fn sms_arrived(&self, _node: &Node, _from: DeviceInfo, _thread: &str, _message: &linksy_core::SmsMessage) {}
 
     /// Conversation `id`'s messages: a texts conversation fetches them from the phone the
@@ -280,10 +280,10 @@ impl Mirror {
         Ok(())
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     pub async fn run(self, _node: Node) {}
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub async fn run(self, node: Node) {
         use linksy_core::Event;
         use tokio::sync::broadcast::error::RecvError;
@@ -338,7 +338,7 @@ impl Mirror {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     fn show(&self, node: Node, from: DeviceInfo, n: RemoteNotification, code: Option<String>, copied: bool) {
         use notify_rust::{CloseReason, NotificationResponse};
 
@@ -484,8 +484,8 @@ async fn close(id: u32) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-async fn close(_id: u32) {}
+#[cfg(target_os = "macos")]
+use crate::macos::toast::{self as notify_rust, close};
 
 const TITLE_MAX: usize = 120;
 

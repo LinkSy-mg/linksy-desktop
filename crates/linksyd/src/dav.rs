@@ -80,6 +80,8 @@ impl Bridges {
             Err(e) => return Err(e.to_string()),
         }
         let uri = self.serve(phone).await.map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let uri = crate::macos::finder::mount(&uri, name).await?;
         let mounted = tokio::process::Command::new("gio").args(["mount", &uri]).output().await;
         if let Ok(out) = &mounted
             && !out.status.success()
@@ -163,7 +165,11 @@ fn bookmark(uri: &str, name: &str) {
     }
 }
 
+#[cfg(target_os = "macos")]
+use crate::macos::finder::show_folder;
+
 /// Open a location in the file manager.
+#[cfg(target_os = "linux")]
 async fn show_folder(uri: &str) {
     let shown = async {
         let bus = crate::bus::session().await?;

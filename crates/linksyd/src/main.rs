@@ -8,11 +8,12 @@ mod bus;
 mod bluetooth;
 mod clipboard;
 mod codes;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", path = "macos/controls.rs")]
 mod controls;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod deck;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod deck_cmd;
 mod doctor;
 mod gallery;
@@ -21,12 +22,15 @@ mod inbox;
 mod ipc;
 mod links;
 mod lock;
+#[cfg(target_os = "macos")]
+mod macos;
 mod mirror;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod network;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", path = "macos/outbox.rs")]
 mod outbox;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod phone_controls;
 mod phone_files;
 mod photos;
@@ -35,30 +39,33 @@ mod pictures;
 mod rest;
 mod update;
 mod sessions;
+#[cfg_attr(target_os = "macos", path = "macos/stats.rs")]
 mod stats;
 mod supervise;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod terminal;
 // Accept/Decline buttons need the freedesktop notification spec; other platforms get
 // their own native notifications with their apps.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod dav;
 #[cfg(target_os = "linux")]
 mod file_managers;
 #[cfg(target_os = "linux")]
 mod direct;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", path = "macos/media.rs")]
 mod media;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod notify;
 mod single;
 mod system;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod tray;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod usb;
 mod usb_hid;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", path = "macos/volume.rs")]
 mod volume;
 
 use std::path::PathBuf;
@@ -86,6 +93,7 @@ struct Args {
     notifications: bool,
     open_links: bool,
     usb: bool,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     direct: bool,
 }
 
@@ -94,13 +102,16 @@ fn parse_args() -> Result<Args, String> {
     config.kind = system::device_kind();
     // Everything this computer does for its devices (docs/protocol.md §4.10).
     config.features = FEATURES.iter().map(|f| f.to_string()).collect();
+    // macOS keeps what is playing to its own programs, and lets none make a second display
+    #[cfg(target_os = "macos")]
+    config.features.retain(|f| !["media_state", "media_remote", "display"].contains(&f.as_str()));
     if clipboard::can_watch() {
         config.features.push("clipboard_watch".into());
     }
-    if cfg!(target_os = "linux") {
+    if cfg!(unix) {
         config.features.push("terminal".into());
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if volume::available() {
         config.features.push("volume".into());
     }
@@ -167,6 +178,16 @@ fn main() -> ExitCode {
     if let Some(code) = supervise::run() {
         return code;
     }
+    // AppKit has the main thread: the service runs on another
+    #[cfg(target_os = "macos")]
+    if let Some(code) = macos::main_thread(main) {
+        return code;
+    }
+    // Linux does it by a flag (supervise.rs)
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("LINKSY_SUPERVISED").is_some() {
+        macos::end_with_parent();
+    }
     // Two malloc arenas, not one per thread: set before any thread starts (desktop#26)
     // SAFETY: no other thread is running yet
     #[cfg(target_env = "gnu")]
@@ -180,8 +201,12 @@ async fn run() -> ExitCode {
     linksy_logs::catch_crashes("linksyd", env!("CARGO_PKG_VERSION"));
     // The Flatpak's service has no journal: its output (and its screen helper's) goes to a
     // file of its own, for Save Logs
+    #[cfg(not(target_os = "macos"))]
+    let no_journal = std::env::var_os("FLATPAK_ID").is_some();
+    #[cfg(target_os = "macos")]
+    let no_journal = macos::output_is_lost();
     #[cfg(unix)]
-    if std::env::var_os("FLATPAK_ID").is_some()
+    if no_journal
         && let Ok(file) = linksy_logs::open_service_log()
     {
         use std::os::fd::AsRawFd;
@@ -256,7 +281,7 @@ async fn run() -> ExitCode {
     };
     info!("{} ({}) ready, saving files to {}", node.info().name, node.info().id.short(), node.settings().download_dir.display());
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if args.notifications {
         tokio::spawn(notify::run(node.clone()));
     }
@@ -270,7 +295,7 @@ async fn run() -> ExitCode {
     let _ = phone_files::FILES.set(phone_files::PhoneFiles::new(node.clone(), history.clone()));
     #[cfg(target_os = "linux")]
     tokio::spawn(rest::run());
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     tokio::spawn(network::run(node.clone()));
     let socket = args.socket.clone();
     let sessions = sessions::Sessions::new(data_dir.clone(), socket.clone());
@@ -283,19 +308,19 @@ async fn run() -> ExitCode {
     tokio::spawn(updates.run());
     #[cfg(target_os = "linux")]
     tokio::spawn(media::run(node.clone(), icons.join("art")));
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     tokio::spawn(volume::run(node.clone()));
     #[cfg(target_os = "linux")]
     {
         let _ = outbox::OUTBOX.set(outbox::Outbox::load(data_dir.join("outbox.json")));
         tokio::spawn(outbox::run(node.clone()));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         let _ = phone_controls::CONTROLS.set(phone_controls::Controls::load(data_dir.join("dnd_sync.json")));
         tokio::spawn(phone_controls::run(node.clone()));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         let deck = deck::Deck::load(data_dir.join("deck.json"), deck::System::default());
         let _ = deck::DECK.set(deck.clone());
@@ -308,9 +333,9 @@ async fn run() -> ExitCode {
     let _ = gallery::GALLERY.set(gallery::Gallery::new(icons.with_file_name("linksy-thumbs")));
     let mirror = mirror::Mirror::load(data_dir.join("notifications.json"), icons, socket.clone(), args.notifications);
     tokio::spawn(mirror.clone().run(node.clone()));
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let _ = dav::BRIDGES.set(dav::Bridges::start(data_dir.join("files.json"), node.clone()).await);
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if args.usb {
         let usb = usb::Usb::new(node.clone(), data_dir.clone());
         let _ = usb::USB.set(usb.clone());
@@ -319,7 +344,7 @@ async fn run() -> ExitCode {
     #[cfg(target_os = "linux")]
     tokio::spawn(bluetooth::run(node.clone()));
     // Terminals for phones (from the Flatpak, the computer's own shell: linksy-host)
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         let terminals = terminal::Terminals::load(&data_dir);
         let _ = terminal::TERMINALS.set(terminals.clone());
@@ -333,7 +358,7 @@ async fn run() -> ExitCode {
     let photos =photos::Photos::load(data_dir.join("photos.json"), &node);
     let away = lock::Away::load(data_dir.join("lock.json"));
     tokio::spawn(away.clone().run(node.clone(), history.clone()));
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     tokio::spawn(tray::run(tray::Service {
         node: node.clone(),
         history: history.clone(),
@@ -356,10 +381,13 @@ async fn run() -> ExitCode {
         }
     }
     // Shells don't outlive the service that runs them.
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if let Some(t) = terminal::TERMINALS.get() {
         t.end_all();
     }
+    // Finder would wait for phones nobody serves any more
+    #[cfg(target_os = "macos")]
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), macos::finder::unmount_all()).await;
     // Never lingers: a service that lost the relay's one place for its id (a second copy) used
     // to hang here and stay in the tray
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), node.shutdown()).await;

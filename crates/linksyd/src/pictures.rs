@@ -61,6 +61,10 @@ pub async fn run(node: Node, data_dir: PathBuf) {
 /// PNG that fits what a picture may weigh. Read on the computer itself: the Flatpak's
 /// sandbox doesn't have those folders.
 fn own_picture() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    if let Some(bytes) = crate::macos::account_picture().and_then(fit) {
+        return Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+    }
     let user = std::env::var("USER").ok();
     let candidates = user.map(|u| PathBuf::from("/var/lib/AccountsService/icons").join(u)).into_iter().chain(std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".face")));
     let bytes = candidates.filter_map(|p| linksy_host::read_bytes(&p, MAX_FILE)).filter(|b| is_image(b)).find_map(fit)?;

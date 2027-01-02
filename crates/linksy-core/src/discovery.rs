@@ -453,6 +453,9 @@ fn socket_addr(ip: &ScopedIp, port: u16) -> Option<SocketAddr> {
         }
         other => match other.to_ip_addr() {
             IpAddr::V4(v4) if v4.is_loopback() => None,
+            // Where away bridges are on a Mac
+            #[cfg(target_os = "macos")]
+            IpAddr::V6(v6) if v6.is_loopback() => None,
             ip => Some(SocketAddr::new(ip, port)),
         },
     }

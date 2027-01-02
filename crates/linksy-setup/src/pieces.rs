@@ -135,6 +135,8 @@ impl Feature {
             Feature::Camera => &[&BASE, &H264_PARSE, &H264_DECODER],
             Feature::Microphone => &[&BASE, &PIPEWIRE],
             Feature::Sound => &[&BASE, &SOUND],
+            // macOS's screen comes from AVFoundation
+            Feature::Screen if cfg!(target_os = "macos") => &[&BASE, &H264_PARSE, &H264_ENCODER],
             Feature::Screen => &[&BASE, &H264_PARSE, &H264_ENCODER, &PIPEWIRE],
             Feature::ShareMicrophone => &[&BASE, &SOUND, &MIC_BUFFERS],
         }
@@ -162,7 +164,7 @@ const KNOWN: &[&str] = &[
     // base
     "videoconvert", "videoscale", "videorate", "videotestsrc", "audioconvert", "audioresample", "audiotestsrc", "rawaudioparse", "volume",
     // with PIPEWIRE, SOUND and CAMERA_DEVICE (the same plugins)
-    "pipewiresink", "autoaudiosrc", "v4l2src",
+    "pipewiresink", "autoaudiosrc", "v4l2src", "avfvideosrc",
     // used only where found
     "capssetter", "vapostproc",
 ];

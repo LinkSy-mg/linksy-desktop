@@ -340,8 +340,8 @@ impl DevicePage {
         send_box.append(&send_icon);
         send_box.append(&send_text);
         let send_overlay = gtk::Overlay::builder().child(&send_box).build();
-        send_overlay.add_overlay(&gtk::Label::builder().label("Ctrl+O").halign(gtk::Align::End).valign(gtk::Align::Start).css_classes(["caption-heading", "dim-label"]).build());
-        let send_tile = gtk::Button::builder().child(&send_overlay).hexpand(true).css_classes(["send-tile"]).tooltip_text(t!("Choose files to send (Ctrl+O)")).build();
+        send_overlay.add_overlay(&gtk::Label::builder().label(super::shortcut("Ctrl+O")).halign(gtk::Align::End).valign(gtk::Align::Start).css_classes(["caption-heading", "dim-label"]).build());
+        let send_tile = gtk::Button::builder().child(&send_overlay).hexpand(true).css_classes(["send-tile"]).tooltip_text(super::shortcut(t!("Choose files to send (Ctrl+O)"))).build();
         let e = emit.clone();
         send_tile.connect_clicked(move |_| e(Action::SendFiles));
 
@@ -1276,6 +1276,11 @@ impl DevicePage {
         self.handover_card.set_visible(d.device.kind != DeviceKind::Phone && d.device.features.iter().any(|f| f == "handover"));
         self.webcam_card.set_visible(super::can(&d.device, "camera"));
         self.mic_card.set_visible(super::can(&d.device, "microphone"));
+        // macOS gives programs no display, camera or microphone to make, nor the real keyboard
+        #[cfg(target_os = "macos")]
+        for card in [&self.display_card, &self.handover_card, &self.webcam_card, &self.mic_card] {
+            card.set_visible(false);
+        }
         // Whatever the phone says it can do: the deck is this computer's side
         self.deck_card.set_visible(phone);
         self.deck_desc.set_label(&t!("Buttons for this computer on {device}", device = d.device.name));

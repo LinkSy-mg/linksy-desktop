@@ -39,6 +39,10 @@ async fn dev_with(name: &str, tweak: impl FnOnce(&mut Config)) -> Dev {
     let dir = tempfile::tempdir().unwrap();
     let mut c = config(dir.path(), name);
     tweak(&mut c);
+    // Away bridges are on IPv6's loopback on a Mac: the node listens there too, as the service does
+    if cfg!(target_os = "macos") && c.away {
+        c.bind = IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED);
+    }
     let node = Node::start(c).await.unwrap();
     Dev { node, dir }
 }

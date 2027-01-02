@@ -10,7 +10,12 @@ use std::path::{Path, PathBuf};
 
 /// `linksy-<uid>` in the temp folder: where sockets go without `$XDG_RUNTIME_DIR`.
 pub fn fallback_dir() -> PathBuf {
-    fallback_dir_in(&std::env::temp_dir())
+    fallback_dir_in(&temp_dir())
+}
+
+/// The temp folder. A Mac's own has a name too long for a socket's path: /tmp there.
+pub(crate) fn temp_dir() -> PathBuf {
+    if cfg!(target_os = "macos") { "/tmp".into() } else { std::env::temp_dir() }
 }
 
 /// `linksy-<uid>` inside `base`.

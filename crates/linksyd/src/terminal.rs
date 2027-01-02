@@ -463,6 +463,7 @@ fn end_where(st: &mut State, which: impl Fn(&str, &Term) -> bool) {
 /// End a terminal's shell and everything started in it: every process in its session
 /// (the shell leads it), whatever process group a job put itself in. Hung up first, so
 /// editors can save; killed two seconds later if still there.
+#[cfg(target_os = "linux")]
 fn hang_up(session: i32) {
     let signal_all = move |signal: i32| {
         let Ok(procs) = std::fs::read_dir("/proc") else { return };
@@ -482,10 +483,13 @@ fn hang_up(session: i32) {
     });
 }
 
+#[cfg(target_os = "macos")]
+use crate::macos::hang_up;
+
 fn spawn_shell((cols, rows): (u16, u16)) -> std::io::Result<(OwnedFd, std::process::Child)> {
     let (mut master, mut slave) = (-1, -1);
     let size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
-    if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &size) } != 0 {
+    if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::from_ref(&size).cast_mut()) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
@@ -513,7 +517,7 @@ fn spawn_shell((cols, rows): (u16, u16)) -> std::io::Result<(OwnedFd, std::proce
             // Its own session, with the terminal as its controlling one (job control,
             // Ctrl+C, window size changes). From the Flatpak, the computer's side makes it
             // the shell's instead.
-            if libc::setsid() < 0 || (!flatpak && libc::ioctl(0, libc::TIOCSCTTY, 0) < 0) {
+            if libc::setsid() < 0 || (!flatpak && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0) {
                 return Err(std::io::Error::last_os_error());
             }
             Ok(())

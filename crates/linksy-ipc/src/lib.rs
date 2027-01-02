@@ -770,7 +770,7 @@ pub fn custom_socket() -> bool {
 }
 
 fn usual_socket_path() -> PathBuf {
-    usual_socket_path_in(runtime_dir(), &std::env::temp_dir())
+    usual_socket_path_in(runtime_dir(), &private_dir::temp_dir())
 }
 
 /// Without a runtime folder: in the private fallback folder of `temp`, not in `temp` itself

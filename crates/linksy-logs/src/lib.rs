@@ -137,6 +137,8 @@ pub fn collect(revision: &str) -> String {
     let os = std::fs::read_to_string("/etc/os-release").ok().and_then(|s| {
         s.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string())
     });
+    #[cfg(target_os = "macos")]
+    let os = os.or_else(|| run("sw_vers", &["-productVersion"]).map(|v| format!("macOS {}", v.trim())));
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "unknown".into());
     let _ = writeln!(out, "Linksy:     {revision}");
     let _ = writeln!(out, "System:     {}", os.as_deref().unwrap_or("unknown"));

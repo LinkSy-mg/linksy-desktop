@@ -1,6 +1,8 @@
 //! Linksy for GNOME and other GTK desktops. A thin front end: everything that must keep
 //! running when the window is closed lives in `linksyd`.
 
+#[cfg(target_os = "macos")]
+mod mac_buttons;
 mod bridge;
 mod fmt;
 mod mark;
@@ -341,8 +343,37 @@ fn bundle_icons() {
     }
 }
 
+/// The system's font at its usual 13 pixels, said at 96 dots an inch as on Linux. GTK says 72 on a
+/// Mac, where the widths at which the window folds (620sp) would come a quarter too late.
+#[cfg(target_os = "macos")]
+fn mac_text() {
+    if let Some(s) = gtk::Settings::default() {
+        s.set_gtk_xft_dpi(96 * 1024);
+        s.set_gtk_font_name(Some(".AppleSystemUIFont 9.75"));
+    }
+}
+
+/// Dates in Linksy's language: an app opened from Finder has no LANG, and the days' names would
+/// stay English.
+#[cfg(target_os = "macos")]
+fn mac_dates() {
+    let language = linksy_i18n::current();
+    if language == "en" || ["LC_ALL", "LC_TIME", "LANG"].iter().any(|v| std::env::var_os(v).is_some()) {
+        return;
+    }
+    let usual = format!("{language}_{}.UTF-8", language.to_uppercase());
+    let names = std::fs::read_dir("/usr/share/locale").into_iter().flatten().flatten().filter_map(|f| f.file_name().into_string().ok());
+    let known: Vec<String> = names.filter(|n| n.starts_with(&format!("{language}_")) && n.ends_with(".UTF-8")).collect();
+    if let Some(name) = known.iter().find(|n| **n == usual).or(known.iter().min()) {
+        // SAFETY: no other thread is running yet
+        unsafe { std::env::set_var("LC_TIME", name) };
+    }
+}
+
 fn main() -> glib::ExitCode {
     linksy_logs::catch_crashes("linksy-app", env!("CARGO_PKG_VERSION"));
+    #[cfg(target_os = "macos")]
+    mac_dates();
     // A phone notification's Reply button: just the reply window.
     let args: Vec<String> = std::env::args().collect();
     if let [_, flag, from, key] = args.as_slice()
@@ -363,6 +394,11 @@ fn main() -> glib::ExitCode {
 
     app.connect_startup(|app| {
         bundle_icons();
+        #[cfg(target_os = "macos")]
+        {
+            mac_text();
+            mac_buttons::watch();
+        }
         load_css();
         rest();
         app.set_accels_for_action("win.choose-files", &["<Control>o"]);
@@ -374,6 +410,12 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.show-help-overlay", &["<Control>question"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         app.set_accels_for_action("window.close", &["<Control>w"]);
+        // Command, not Control, on a Mac
+        #[cfg(target_os = "macos")]
+        for action in app.list_action_descriptions() {
+            let keys: Vec<String> = app.accels_for_action(&action).iter().map(|k| k.replace("<Control>", "<Meta>")).collect();
+            app.set_accels_for_action(&action, &keys.iter().map(String::as_str).collect::<Vec<_>>());
+        }
     });
 
     let w = window.clone();

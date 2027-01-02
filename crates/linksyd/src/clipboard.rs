@@ -12,6 +12,9 @@
 //! KDE, wlroots, niri) or an X server (XFixes; GNOME shows its clipboard to XWayland too).
 //! Nothing watches while no device that gets it is around.
 
+// macOS has one clipboard, without tools: each of these asks `macos::pasteboard` first
+#![cfg_attr(target_os = "macos", allow(dead_code, unreachable_code))]
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -203,7 +206,7 @@ pub async fn run(node: Node, notifications: bool) {
                             Ok(()) => info!("copied clipboard from {from}"),
                             Err(e) => debug!("copy failed: {e}"),
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(unix)]
                         if notifications && !(quiet && copied.is_ok()) {
                             announce(&from, &text, copied.is_ok());
                         }
@@ -218,7 +221,7 @@ pub async fn run(node: Node, notifications: bool) {
                             Ok(()) => info!("copied a file from {from}"),
                             Err(e) => warn!("copying a file from {from} failed: {e}"),
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(unix)]
                         if notifications {
                             let body = match (copied.is_ok(), image_type(&path)) {
                                 (true, Some(_)) => t!("Image ready to paste").to_string(),
@@ -233,7 +236,7 @@ pub async fn run(node: Node, notifications: bool) {
                 // off is said once, with a button that turns it on
                 Ok(Event::ClipboardWatch { from, on }) => {
                     let synced = sync.on(&from.id);
-                    #[cfg(target_os = "linux")]
+                    #[cfg(unix)]
                     if on && notifications && sync.first_ask(&from.id) {
                         offer(sync, from);
                     }
@@ -366,7 +369,7 @@ fn tell(node: &Node, sync: &'static SyncPrefs, id: Fingerprint) {
 }
 
 /// "{device} asks for what you copy", with a button that turns its switch on.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn offer(sync: &'static SyncPrefs, device: linksy_core::DeviceInfo) {
     tokio::task::spawn_blocking(move || {
         let body = t!("Turn on Sync Clipboard, on {device}'s page in Linksy, and the text you copy here is ready to paste there.", device = device.name);
@@ -454,6 +457,8 @@ fn choose(wayland: bool, data_control: bool, desktop: &str, x_server: bool) -> O
 
 /// Whether this desktop lets Linksy see clipboard changes without being focused.
 pub fn can_watch() -> bool {
+    #[cfg(target_os = "macos")]
+    return true;
     how().is_some()
 }
 
@@ -489,10 +494,14 @@ fn x_server(display: Option<&str>) -> bool {
 enum Watch {
     DataControl { child: Child, ending: Arc<AtomicBool> },
     X11(#[allow(dead_code)] x11::Watch),
+    #[cfg(target_os = "macos")]
+    Mac(#[allow(dead_code)] crate::macos::pasteboard::Watch),
 }
 
 impl Watch {
     fn start(notes: &mpsc::UnboundedSender<Note>) -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        return Some(Watch::Mac(crate::macos::pasteboard::Watch::start(notes.clone())));
         let started = match how()? {
             How::DataControl => watch_data_control(notes.clone()),
             How::X11 => x11::Watch::start(notes.clone()).map(Watch::X11),
@@ -504,6 +513,8 @@ impl Watch {
     fn refresh(&self, notes: &mpsc::UnboundedSender<Note>) {
         match self {
             Watch::X11(x) => x.refresh(),
+            #[cfg(target_os = "macos")]
+            Watch::Mac(_) => drop(notes.send(Note::Copied(read_text()))),
             Watch::DataControl { .. } => {
                 let notes = notes.clone();
                 tokio::task::spawn_blocking(move || {
@@ -531,6 +542,8 @@ fn sendable_now() -> bool {
 
 /// The clipboard's text now, when it may go to another device by itself.
 fn read_text() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return crate::macos::pasteboard::sendable_text();
     if !sendable_now() {
         return None;
     }
@@ -603,8 +616,12 @@ pub enum Copied {
     Png(Vec<u8>),
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::macos::pasteboard::read as read_local;
+
 /// Reads the clipboard once, as the app's Send Clipboard does. `wl-paste` can do that even
 /// on GNOME, where it can't watch; X11 through xclip.
+#[cfg(target_os = "linux")]
 pub fn read_local() -> Option<Copied> {
     let types = String::from_utf8(paste(None)?).ok()?;
     let has = |t: &str| types.lines().any(|l| l.trim() == t);
@@ -652,6 +669,8 @@ pub async fn follow(node: &Node, to: &linksy_core::DeviceInfo) {
 
 /// Whether X11 or Wayland has the tool [`paste`] reads with.
 pub fn can_paste() -> bool {
+    #[cfg(target_os = "macos")]
+    return true;
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         return linksy_host::installed("xclip");
     }
@@ -699,7 +718,7 @@ fn paste_up_to(mime: Option<&str>, max: usize) -> Option<Vec<u8>> {
 }
 
 /// "Copied from X", or, when no clipboard tool worked, a Copy button to try again.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn announce(from: &str, text: &str, copied: bool) {
     let mut preview: String = text.chars().take(120).collect();
     if preview.len() < text.len() {
@@ -723,6 +742,8 @@ fn announce(from: &str, text: &str, copied: bool) {
 
 pub(crate) fn copy_text(text: &str) -> std::io::Result<()> {
     wrote(text);
+    #[cfg(target_os = "macos")]
+    return crate::macos::pasteboard::copy_text(text);
     let tools = copiers(&[("wl-copy", &[])], &[("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])]);
     let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "no clipboard tool (wl-copy, xclip or xsel)");
     for (cmd, args) in tools {
@@ -744,6 +765,8 @@ pub(crate) fn copy_text(text: &str) -> std::io::Result<()> {
 /// An image goes on the clipboard as one, so it pastes into a chat or editor; anything else
 /// as a file, so it pastes into the file manager.
 fn copy_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    return crate::macos::pasteboard::copy_file(path, image_type(path).is_some());
     match image_type(path) {
         Some(mime) => copy_as(mime, &std::fs::read(path)?),
         None => copy_as("text/uri-list", format!("{}\r\n", file_uri(path)).as_bytes()),

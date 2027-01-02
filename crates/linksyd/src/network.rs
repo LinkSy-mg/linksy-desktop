@@ -1,5 +1,6 @@
 //! Network changes, as the kernel tells them: when this computer's addresses change, the
 //! node checks its links at once instead of waiting for them to time out.
+#![cfg_attr(target_os = "macos", allow(unused_imports))]
 
 use std::io;
 use std::net::IpAddr;
@@ -49,7 +50,11 @@ fn addresses() -> Vec<IpAddr> {
     all
 }
 
+#[cfg(target_os = "macos")]
+use crate::macos::network_changes as subscribe;
+
 /// A netlink socket that hears of addresses added or removed.
+#[cfg(target_os = "linux")]
 fn subscribe() -> io::Result<OwnedFd> {
     // SAFETY: a new socket, owned from here on
     let fd = unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE) };

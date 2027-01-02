@@ -216,6 +216,11 @@ QMAKE=qmake6 cargo build -p linksy-qt
 Without root, `packaging/qt/Containerfile` is that environment in a container (its header
 says how), and `scripts/qt-shot.sh` renders the app in it against two test services.
 
+### macOS
+
+The service, the CLI and the GTK app also build on a Mac: [docs/macos.md](docs/macos.md) says how,
+and what works there.
+
 ### Run
 
 ```sh

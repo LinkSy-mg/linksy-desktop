@@ -34,12 +34,17 @@
 //! a microphone called NAME. Audio crosses as raw 16-bit 48 kHz mono PCM (docs/protocol.md
 //! §4.8): about 100 KB/s, and nothing to decode.
 
+#[cfg(target_os = "linux")]
 mod mutter;
+#[cfg(target_os = "linux")]
 mod outputs;
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
 mod portal;
 mod v4l2;
 mod virtual_mic;
+#[cfg(target_os = "linux")]
 mod wlr;
+#[cfg(target_os = "linux")]
 mod x11;
 
 use std::os::fd::AsRawFd;
@@ -51,7 +56,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use linksy_core::protocol::read_control_frames;
+#[cfg(target_os = "macos")]
+use portal::{input_only, open_capture};
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 struct Args {
     /// `webcam` mode: publish the incoming stream as a camera with this name.
     webcam: Option<String>,
@@ -192,7 +200,9 @@ fn check() -> ExitCode {
     }
     let has = |element: &str| gst::ElementFactory::find(element).is_some();
     let mut ready = true;
-    for feature in Feature::ALL {
+    // macOS gives programs no camera or microphone to make
+    let here = |f: &Feature| !cfg!(target_os = "macos") || !matches!(f, Feature::Camera | Feature::Microphone);
+    for feature in Feature::ALL.into_iter().filter(here) {
         let lacking = feature.lacking(has);
         if lacking.is_empty() {
             println!("{}: ready", feature.name());
@@ -267,7 +277,7 @@ fn run(args: Args) -> Result<(), String> {
     // What to capture, and where input goes (nowhere for view-only sessions).
     let (source, input) = if args.camera {
         // 720p at 30 fps: what video calls use, and light on the link.
-        let camera = if args.test { "videotestsrc is-live=true pattern=smpte" } else { "v4l2src ! decodebin" };
+        let camera = if args.test { "videotestsrc is-live=true pattern=smpte" } else if cfg!(target_os = "macos") { "avfvideosrc" } else { "v4l2src ! decodebin" };
         let source = format!("{camera} ! videoconvert ! videoscale ! videorate ! video/x-raw,width=1280,height=720,framerate=30/1");
         (source, None)
     } else if args.test {
@@ -404,6 +414,7 @@ fn run(args: Args) -> Result<(), String> {
             Some(Stalled) if restarts < 5 => {
                 restarts += 1;
                 eprintln!("linksy-screen: the second display's stream stopped, starting it again once GNOME's display settings are kept");
+                #[cfg(target_os = "linux")]
                 rt.block_on(mutter::settled(std::time::Duration::from_secs(22)));
                 if let Some(old) = input.lock().unwrap().take() {
                     rt.block_on(old.close());
@@ -480,6 +491,7 @@ fn watch_bus(pipeline: &gst::Element, last_frame: Option<&std::sync::Arc<std::sy
 
 /// Ask the desktop for the screen (a new virtual monitor for a second display): the
 /// pipeline's source, where input goes, and the PipeWire remote to close with it.
+#[cfg(target_os = "linux")]
 fn open_capture(args: &Args, rt: &tokio::runtime::Runtime) -> Result<(String, Option<portal::Input>), String> {
     if x11::session() {
         if args.virtual_size.is_some() {
@@ -622,6 +634,7 @@ fn now_ms() -> u64 {
 }
 
 /// A phone as touchpad and keyboard: apply its input until it stops. Nothing is shared.
+#[cfg(target_os = "linux")]
 fn input_only(args: &Args, rt: &tokio::runtime::Runtime) -> Result<(), String> {
     let input = if args.test {
         portal::Input::Log
@@ -656,6 +669,10 @@ fn encoders(kbps: u32) -> Vec<(String, &'static str)> {
     let only: Option<Vec<String>> = std::env::var("LINKSY_SCREEN_ENCODERS").ok().map(|l| l.split(',').map(|e| e.trim().to_string()).collect());
     let has = |name: &str| gst::ElementFactory::find(name).is_some() && only.as_ref().is_none_or(|o| o.iter().any(|e| e == name));
     let mut list = Vec::new();
+    // A Mac's own. It makes Constrained Baseline but only knows the name Baseline
+    if has("vtenc_h264") && gst::ElementFactory::find("capssetter").is_some() {
+        list.push((format!("vtenc_h264 realtime=true allow-frame-reordering=false max-keyframe-interval=60 bitrate={kbps} ! video/x-h264,profile=baseline ! capssetter caps=video/x-h264,profile=constrained-baseline"), "NV12"));
+    }
     if has("vah264lpenc") && constant_bitrate("vah264lpenc") {
         list.push((format!("vah264lpenc rate-control=cbr bitrate={kbps} key-int-max=60 target-usage=7"), "NV12"));
     }
@@ -1248,7 +1265,10 @@ mod tests {
         let (result, log) = written(&picture(320, 240), |_| Err("held by another app".into()));
         assert!(result.unwrap_err().contains("held by another app"));
         assert_eq!(log, ["opened for 320x240"]);
-        // /dev/full takes no write
+        // /dev/full takes no write; a Mac has none
+        if cfg!(target_os = "macos") {
+            return;
+        }
         gst::init().unwrap();
         let open = |size| Ok((std::fs::File::options().write(true).open("/dev/full").map_err(|e| e.to_string())?, size));
         let result = play_with(&format!("{} ! {WRITE_BRANCH}", picture(320, 240)), |pipeline| write_frames(pipeline, open));

@@ -734,6 +734,7 @@
   "This folder is empty.": "Эта папка пуста.",
   "This is Linksy {version}.": "Это Linksy {version}.",
   "This is {current}. Linksy downloads the update, checks it, installs it (your computer asks for your password), then starts again.": "У вас {current}. Linksy скачает обновление, проверит, установит его (компьютер попросит пароль) и перезапустится.",
+  "This isn't available on macOS yet.": "На macOS это пока недоступно.",
   "This one can't be answered from here. Answer it on the phone.": "На это сообщение нельзя ответить отсюда. Ответьте на телефоне.",
   "Tiles": "Плитки",
   "Time": "Время",
