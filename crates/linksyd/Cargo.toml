@@ -8,7 +8,6 @@ license.workspace = true
 linksy-logs = { path = "../linksy-logs" }
 linksy-core = { path = "../linksy-core", default-features = false }
 linksy-ipc = { path = "../linksy-ipc" }
-linksy-handover = { path = "../linksy-handover" }
 linksy-i18n = { path = "../linksy-i18n" }
 linksy-host = { path = "../linksy-host" }
 # X11: hearing when the clipboard changes (XFixes)
@@ -24,6 +23,7 @@ argon2 = "0.5.3"
 libc = "0.2.191"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+linksy-handover = { path = "../linksy-handover" }
 notify-rust = "4.18.2"
 # tokio: as in the packages, where linksy-screen turns it on for the whole build. A service
 # built alone must block the same way, or what only breaks in packages is never seen here
@@ -34,6 +34,20 @@ nusb = { version = "0.2.8", features = ["tokio"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 ksni = { version = "0.3.7", default-features = false, features = ["async-io"] }
 if-addrs = "0.15.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+futures-util = { version = "0.3.34", default-features = false }
+nusb = { version = "0.2.8", features = ["tokio"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+if-addrs = "0.15.0"
+# AppKit and Notification Center
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"
 
 [features]
 default = ["away"]

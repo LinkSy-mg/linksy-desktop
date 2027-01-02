@@ -734,6 +734,7 @@
   "This folder is empty.": "Esta carpeta está vacía.",
   "This is Linksy {version}.": "Tienes Linksy {version}.",
   "This is {current}. Linksy downloads the update, checks it, installs it (your computer asks for your password), then starts again.": "Tienes la {current}. Linksy descarga la actualización, la comprueba, la instala (tu ordenador pide tu contraseña) y vuelve a abrirse.",
+  "This isn't available on macOS yet.": "Esto aún no está disponible en macOS.",
   "This one can't be answered from here. Answer it on the phone.": "Este no se puede responder desde aquí. Respóndelo en el teléfono.",
   "Tiles": "Casillas",
   "Time": "Tiempo",

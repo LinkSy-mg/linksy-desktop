@@ -43,6 +43,7 @@ pub fn run() -> Option<ExitCode> {
 fn die_with_parent(parent: libc::pid_t) -> std::io::Result<()> {
     // SAFETY: sets a flag on this process; `raise` is for a parent that was already gone
     unsafe {
+        #[cfg(target_os = "linux")]
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong, 0, 0, 0);
         if libc::getppid() != parent {
             libc::raise(libc::SIGTERM);

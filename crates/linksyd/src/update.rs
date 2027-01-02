@@ -67,6 +67,7 @@ struct RelayInfo {
 
 #[derive(Deserialize)]
 struct Releases {
+    #[cfg_attr(target_os = "macos", serde(rename = "macos"))]
     linux: Option<Release>,
 }
 
@@ -165,7 +166,7 @@ impl Updates {
             self.announce(&version);
         }
         for n in notices {
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             if self.notifications {
                 // show() cleans and caps it like any peer text
                 crate::notify::show(n.title, n.body);
@@ -174,7 +175,7 @@ impl Updates {
     }
 
     fn announce(&self, version: &str) {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         if self.notifications {
             let notes = self.state.lock().unwrap().latest.as_ref().and_then(|l| l.notes.clone());
             let summary = t!("Linksy {version} is available", version);
@@ -187,13 +188,13 @@ impl Updates {
                 if let Some(url) = notes {
                     crate::notify::wait_for_action(handle, |action| {
                         if matches!(action, "default" | "notes") {
-                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                            let _ = std::process::Command::new(crate::system::OPEN).arg(&url).spawn();
                         }
                     });
                 }
             });
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         let _ = (version, self.notifications);
     }
 

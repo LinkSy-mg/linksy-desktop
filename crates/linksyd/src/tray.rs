@@ -8,7 +8,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use futures_util::StreamExt;
+#[cfg(target_os = "macos")]
+use crate::macos::{ksni, pick_files};
 use ksni::menu::{CheckmarkItem, StandardItem, SubMenu};
 use ksni::{MenuItem, TrayMethods};
 use linksy_core::{DeviceInfo, DeviceKind, DeviceView, Event, Node, SessionKind, Uuid};
@@ -205,13 +208,14 @@ async fn send_clipboard(service: &Service, d: &DeviceInfo) -> Result<Value, Stri
 }
 
 fn open(target: &str) {
-    if let Err(e) = tokio::process::Command::new("xdg-open").arg(target).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+    if let Err(e) = tokio::process::Command::new(crate::system::OPEN).arg(target).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
         debug!("xdg-open: {e}");
     }
 }
 
 /// Files chosen in the desktop's own file dialog (the portal's, which works from a
 /// service and from the Flatpak). None when cancelled.
+#[cfg(target_os = "linux")]
 async fn pick_files(title: &str) -> Option<Vec<PathBuf>> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedValue, Value};
@@ -326,7 +330,7 @@ impl ksni::Tray for Tray {
             }
             // What it can be for this computer: checked while it is, a click starts or stops it
             let uses = [(SessionKind::Display, "display", t!("Second Display"), "video-display-symbolic"), (SessionKind::Camera, "camera", t!("Webcam"), "camera-web-symbolic"), (SessionKind::Microphone, "microphone", t!("Microphone"), "audio-input-microphone-symbolic")];
-            let uses: Vec<_> = uses.into_iter().filter(|u| can(info, u.1)).collect();
+            let uses: Vec<_> = uses.into_iter().filter(|u| !cfg!(target_os = "macos") && can(info, u.1)).collect();
             if !uses.is_empty() {
                 sub.push(MenuItem::Separator);
             }
