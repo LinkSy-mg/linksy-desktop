@@ -12,6 +12,8 @@ mod gallery;
 mod island;
 mod transfers;
 mod invite;
+#[cfg(target_os = "macos")]
+mod mac_keys;
 mod messages;
 mod onboarding;
 mod news;
@@ -785,6 +787,16 @@ impl Window {
         });
     }
 
+    /// On macOS launchd runs the service, or this app where it doesn't start with the Mac.
+    #[cfg(target_os = "macos")]
+    fn start_service(self: &Rc<Self>) {
+        match linksy_setup::start_service() {
+            Ok(()) => self.wait_for_service(),
+            Err(e) => self.toast(&t!("Could not start the service: {error}", error = e)),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn start_service(self: &Rc<Self>) {
         use std::process::{Command, Stdio};
         // The installed user service first, so it stays managed (restarts, logs); else
@@ -819,6 +831,7 @@ impl Window {
     /// In a Flatpak the service can't be a child of this window's sandbox, which ends with
     /// the window: it runs in a sandbox of its own, and starts with every login from now on
     /// (unless that was turned off in Preferences).
+    #[cfg(not(target_os = "macos"))]
     fn start_sandboxed_service(self: &Rc<Self>) {
         use std::process::{Command, Stdio};
         if let Err(e) = Command::new("flatpak-spawn").arg("linksyd").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
@@ -2331,6 +2344,11 @@ fn drag_files(paths: &[PathBuf]) -> gtk::DragSource {
     source
 }
 
+/// A shortcut as this computer writes it: ⌘O on a Mac.
+fn shortcut(text: &str) -> String {
+    if cfg!(target_os = "macos") { text.replace("Ctrl+", "⌘") } else { text.into() }
+}
+
 fn shortcuts_window() -> gtk::ShortcutsWindow {
     const UI: &str = r#"<interface>
   <object class="GtkShortcutsWindow" id="shortcuts">
@@ -2374,6 +2392,9 @@ fn shortcuts_window() -> gtk::ShortcutsWindow {
         ("Quit", t!("Quit")),
     ];
     let mut ui = UI.to_string();
+    if cfg!(target_os = "macos") {
+        ui = ui.replace("&lt;Control&gt;", "&lt;Meta&gt;");
+    }
     for (english, title) in titles {
         ui = ui.replace(&format!(">{english}<"), &format!(">{}<", glib::markup_escape_text(title)));
     }
