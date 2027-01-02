@@ -90,7 +90,8 @@ fn write_agent() -> std::io::Result<()> {
 
 /// Start the service: launchd does where it starts it with every login, else this program.
 pub fn start_service() -> std::io::Result<()> {
-    if autostart() == Some(true) {
+    // Not for a window pointed at another service: launchd's is the usual one
+    if !linksy_ipc::custom_socket() && autostart() == Some(true) {
         // Linksy may have moved since
         write_agent()?;
         launchctl(&["bootout", &service()]);
