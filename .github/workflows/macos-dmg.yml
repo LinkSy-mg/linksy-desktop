@@ -1,8 +1,7 @@
 name: macOS disk image
 
 # A Linksy.app with GTK and GStreamer in it, in a .dmg. Made on macOS 15, so it opens there and
-# on later versions: one for Apple processors, one for Intel ones, each built on its own kind of
-# Mac (Homebrew's libraries are for one processor). Not signed with an Apple developer account.
+# on later versions, on Apple processors. Not signed with an Apple developer account.
 on:
   pull_request:
     paths:
@@ -20,15 +19,8 @@ permissions:
 
 jobs:
   dmg:
-    name: Disk image (${{ matrix.processor }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      # One processor's failure leaves the other's image
-      fail-fast: false
-      matrix:
-        include:
-          - { processor: Apple, runner: macos-15 }
-          - { processor: Intel, runner: macos-15-intel }
+    name: Disk image
+    runs-on: macos-15
     permissions:
       # To put the .dmg on a tag's release
       contents: write
@@ -39,7 +31,7 @@ jobs:
       - run: scripts/test-macos-app.sh dist/v*/Linksy.app
       - uses: actions/upload-artifact@v4
         with:
-          name: Linksy-macos-${{ matrix.processor }}
+          name: Linksy-macos
           path: dist/v*/*.dmg
           if-no-files-found: error
       - name: Add it to the release
