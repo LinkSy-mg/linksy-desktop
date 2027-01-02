@@ -6,12 +6,19 @@
 //! on any desktop, with the distribution's own package tool (dnf, apt, zypper, pacman). The
 //! same command is shown to run in a terminal instead.
 
+// macOS has checks of its own
+#![cfg_attr(target_os = "macos", allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 use gio::prelude::*;
 use linksy_i18n::t;
-pub use linksy_host::pkexec::Prompt;
+pub use linksy_host::{beside, pkexec::Prompt};
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{autostart, check, enable_autostart, firewall_finding, set_autostart, start_service, terminal_command, usb_ready};
 pub mod pieces;
 
 /// Which window asks: they show video with different GStreamer sinks.
@@ -495,6 +502,7 @@ fn stop_portal_autostart() {
 }
 
 /// For the Connection Doctor: a finding when the firewall would keep devices out of Linksy.
+#[cfg(not(target_os = "macos"))]
 pub fn firewall_finding() -> Option<linksy_ipc::Finding> {
     if firewall_need()? == Need::Ready {
         return None;
@@ -508,6 +516,7 @@ pub fn firewall_finding() -> Option<linksy_ipc::Finding> {
 }
 
 /// What this computer has and lacks, right now, for the `ui` window.
+#[cfg(not(target_os = "macos"))]
 pub fn check(ui: Ui) -> Vec<Item> {
     let fam = family();
     let pick = |fedora: &[&str], debian: &[&str], arch: &[&str], suse: &[&str], manual: &'static str| {
@@ -776,6 +785,7 @@ pub fn wants_autostart(items: &[Item]) -> bool {
 
 /// The same as Set Up Everything, to run in a terminal: for whoever prefers to, or when
 /// the password dialog can't appear.
+#[cfg(not(target_os = "macos"))]
 pub fn terminal_command(items: &[Item]) -> Option<String> {
     if atomic() || transactional() {
         let packages: Vec<String> = items.iter().flat_map(|i| if let Need::Install(p) = &i.need { p.clone() } else { Vec::new() }).collect();
@@ -931,6 +941,7 @@ fn no_agent() -> Failure {
 }
 
 /// Turn on the background service at every login (no password: it's the user's own).
+#[cfg(not(target_os = "macos"))]
 pub fn enable_autostart() -> Result<(), Failure> {
     if flatpak() {
         let entry = format!(
@@ -950,6 +961,7 @@ pub fn enable_autostart() -> Result<(), Failure> {
 /// Whether the background service starts with every login, as Preferences shows it: None
 /// where Linksy can't change that (run from the source tree, or a line in a tiling
 /// compositor's config). For a thread of its own: it runs systemctl.
+#[cfg(not(target_os = "macos"))]
 pub fn autostart() -> Option<bool> {
     if flatpak() {
         return Some(linksy_host::exists(&flatpak_autostart()) || linksy_host::exists(&portal_autostart()));
@@ -966,6 +978,7 @@ pub fn autostart() -> Option<bool> {
 
 /// Start the background service with every login, or not; the service goes on running
 /// now either way. The choice is kept, so Finish Setup leaves it off. For a thread of its own.
+#[cfg(not(target_os = "macos"))]
 pub fn set_autostart(on: bool) -> Result<(), String> {
     let off = autostart_off_file();
     if on {
@@ -1011,6 +1024,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
 }
 
 /// Whether phones can be used by cable here: Err says why not.
+#[cfg(not(target_os = "macos"))]
 pub fn usb_ready() -> Result<(), String> {
     if usb_rule() { Ok(()) } else { Err(t!("Allow it once: your computer asks for your password.").into()) }
 }

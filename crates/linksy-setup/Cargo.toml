@@ -11,3 +11,6 @@ linksy-i18n = { path = "../linksy-i18n" }
 linksy-host = { path = "../linksy-host" }
 linksy-ipc = { path = "../linksy-ipc" }
 linksy-logs = { path = "../linksy-logs" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.191"

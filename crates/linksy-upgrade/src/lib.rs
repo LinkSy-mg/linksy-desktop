@@ -141,7 +141,7 @@ pub fn latest() -> Result<(String, Option<String>), String> {
     let mut response = agent().get(&url).call().map_err(|e| t!("Couldn't reach linksy.diary.mg: {error}", error = e))?;
     let body = response.body_mut().with_config().limit(64 * 1024).read_to_string().map_err(|e| e.to_string())?;
     let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-    let linux = &json["latest"]["linux"];
+    let linux = &json["latest"][std::env::consts::OS];
     let version = linux["version"].as_str().ok_or_else(|| t!("The website didn't say which version is newest.").to_string())?;
     Ok((version.to_string(), linux["notes"].as_str().map(str::to_string)))
 }

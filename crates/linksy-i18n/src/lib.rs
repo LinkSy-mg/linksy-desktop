@@ -84,7 +84,20 @@ pub fn system() -> String {
             return code;
         }
     }
+    #[cfg(target_os = "macos")]
+    if let Some(code) = macos_language() {
+        return code;
+    }
     "en".into()
+}
+
+/// The preferred language in System Settings that is one of Linksy's: an app opened from Finder
+/// has none of the variables above. `defaults` lists them one to a line, as `"fr-FR",`.
+#[cfg(target_os = "macos")]
+fn macos_language() -> Option<String> {
+    let out = std::process::Command::new("defaults").args(["read", "-g", "AppleLanguages"]).output().ok()?;
+    let wanted = String::from_utf8_lossy(&out.stdout).into_owned();
+    wanted.lines().map(|l| l.trim().trim_start_matches('"').split(['-', '"', ',']).next().unwrap_or_default()).find(|l| LANGUAGES.iter().any(|(c, _)| c == l)).map(str::to_string)
 }
 
 /// The language in use.

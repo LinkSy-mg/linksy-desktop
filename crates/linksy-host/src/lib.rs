@@ -157,6 +157,14 @@ pub fn remove(path: &Path) {
     quiet(command("rm", &[]).arg("-f").arg(path));
 }
 
+/// Another of Linksy's programs, in the folder of this one. On macOS, or in the same app: the
+/// service is an app of its own inside Linksy's, so that macOS keeps the two apart.
+pub fn beside(program: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let folders: &[&str] = if cfg!(target_os = "macos") { &["", "../Helpers/LinksyService.app/Contents/MacOS", "../../../../MacOS"] } else { &[""] };
+    folders.iter().map(|f| exe.parent().unwrap_or(Path::new("")).join(f).join(program)).find(|p| p.exists())
+}
+
 /// The command a desktop entry or script on the computer uses to run one of this app's
 /// programs: in the Flatpak, `flatpak run --command=NAME APP`.
 pub fn launcher(program: &str) -> String {
