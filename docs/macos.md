@@ -4,7 +4,7 @@ The service, the command line and the GTK app run on macOS, from the same code a
 What belongs to the system (the clipboard, notifications, the menu bar, sound, the screen…) goes
 through Apple's frameworks instead of D-Bus and Linux's tools.
 
-Work in progress: there is no download yet, Linksy is built on the Mac it runs on.
+Work in progress: there is no official download yet.
 
 ## Build and install
 
@@ -28,6 +28,16 @@ The tests expect English. On a Mac in another language, run them with `LANGUAGE=
 ```sh
 LANGUAGE=en cargo test -p linksyd -p linksy -p linksy-core -p linksy-ipc -p linksy-app -p linksy-screen -p linksy-setup
 ```
+
+## A disk image to hand around
+
+`scripts/package-macos.sh --dmg` makes an app with GTK and GStreamer in it, and a `.dmg` of it: the
+Mac it goes to needs neither Homebrew nor a build. It runs on the macOS it was made on and later.
+`.github/workflows/macos-dmg.yml` makes them on macOS 15, for Apple and for Intel processors, and
+`scripts/test-macos-app.sh` checks that it runs with Homebrew out of reach.
+
+It isn't signed with an Apple developer account, so macOS blocks the first opening until it is
+allowed under System Settings, Privacy & Security, Open Anyway.
 
 ## What works
 

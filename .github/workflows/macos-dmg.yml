@@ -1,0 +1,51 @@
+name: macOS disk image
+
+# A Linksy.app with GTK and GStreamer in it, in a .dmg. Made on macOS 15, so it opens there and
+# on later versions: one for Apple processors, one for Intel ones, each built on its own kind of
+# Mac (Homebrew's libraries are for one processor). Not signed with an Apple developer account.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos-dmg.yml"
+      - "data/macos/**"
+      - "scripts/package-macos.sh"
+      - "scripts/standalone-macos.py"
+      - "scripts/test-macos-app.sh"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    name: Disk image (${{ matrix.processor }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # One processor's failure leaves the other's image
+      fail-fast: false
+      matrix:
+        include:
+          - { processor: Apple, runner: macos-15 }
+          - { processor: Intel, runner: macos-15-intel }
+    permissions:
+      # To put the .dmg on a tag's release
+      contents: write
+    steps:
+      - run: brew install rust gtk4 libadwaita adwaita-icon-theme gstreamer
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: scripts/package-macos.sh --dmg
+      - run: scripts/test-macos-app.sh dist/v*/Linksy.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linksy-macos-${{ matrix.processor }}
+          path: dist/v*/*.dmg
+          if-no-files-found: error
+      - name: Add it to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "" || true
+          gh release upload "$GITHUB_REF_NAME" dist/v*/*.dmg --clobber
